@@ -1,0 +1,24 @@
+# baza SQLite, logi rozmów, pliki stanu
+data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# ścieżka do lokalnego Pythona zapisywana przez setup.sh
+.python_path
+
+# cache
+__pycache__/
+*.pyc
+.venv/
+
+# macOS / IDE
+.DS_Store
+.idea/
+.vscode/
+
+# kopie zapasowe / logi
+*.bak
+*.bak-most
+*.log
