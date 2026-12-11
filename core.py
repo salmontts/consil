@@ -51,6 +51,14 @@ CREATE TABLE IF NOT EXISTS status (
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY, value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS approvals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts REAL NOT NULL, agent TEXT NOT NULL,
+  akcja TEXT NOT NULL, repo TEXT NOT NULL, sha TEXT,
+  opis TEXT, komentarz TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  wynik TEXT, uwagi TEXT, decided_ts REAL
+);
 """
 
 SETTINGS_DEFAULTS = {"model_gemini": "", "model_claude": "", "autowake": "1"}
@@ -353,6 +361,82 @@ def release(db, agent, paths=None) -> str:
 def get_claims(db) -> list:
     _expire(db)
     return rows(db.execute("SELECT * FROM claims ORDER BY ts DESC"))
+
+
+# ------------------------------------------------------------------- approvals
+# Agent prosi o publikację, Sentio klika w dashboardzie, wykonuje dashboard.py.
+# Podgląd i wykonanie zawsze z dysku (WYSTAWA/<repo>), nigdy z tekstu od agenta.
+WYSTAWA = Path(os.environ.get("MOST_WYSTAWA", Path.home() / "claude" / "github" / "wystawa"))
+WARSZTAT = Path(os.environ.get("MOST_WARSZTAT", Path.home() / "claude"))
+GH_OWNER = "salmontts"
+APPROVAL_ACTIONS = ("gh_create_push", "git_push", "publish_sync")
+PUBLISH_PROJECTS = ("macro", "stamp", "scrub", "most")  # musi się zgadzać z cel_dla() w publish.sh
+APPROVAL_STATUSES = ("pending", "running", "done", "rejected", "error")
+
+
+def _clean_line(s, limit):
+    return " ".join(str(s or "").split())[:limit]
+
+
+def ask_approval(db, agent, akcja, repo, sha="", komentarz="", opis="") -> str:
+    import re
+    import subprocess
+    akcja = (akcja or "").strip()
+    repo = (repo or "").strip()
+    sha = (sha or "").strip().lower()
+    if akcja not in APPROVAL_ACTIONS:
+        return f"Nieznana akcja '{akcja}'. Dozwolone: {', '.join(APPROVAL_ACTIONS)}"
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", repo) or ".." in repo:
+        return f"Zła nazwa repo '{repo}' (sama nazwa katalogu, bez ścieżek)."
+    if akcja == "publish_sync":
+        if repo not in PUBLISH_PROJECTS:
+            return f"publish_sync zna tylko projekty: {', '.join(PUBLISH_PROJECTS)}"
+        sha = ""
+    else:
+        d = WYSTAWA / repo
+        if not (d / ".git").is_dir():
+            return f"Brak repo gita w wystawie: {d}"
+        if not re.fullmatch(r"[0-9a-f]{7,40}", sha):
+            return "Podaj commit_sha (hex, 7-40 znaków) — Sentio akceptuje konkretny commit."
+        r = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-C", str(d), "rev-parse",
+                            "--verify", "--quiet", sha + "^{commit}"],
+                           capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+        if r.returncode != 0:
+            return f"Nie ma commita {sha} w {repo}."
+        sha = r.stdout.strip()
+    dup = db.execute("SELECT id FROM approvals WHERE akcja = ? AND repo = ? AND status IN ('pending','running')",
+                     (akcja, repo)).fetchone()
+    if dup:
+        return f"Już czeka wniosek #{dup['id']} ({akcja} {repo}). Poczekaj na decyzję Sentio."
+    cur = db.execute(
+        "INSERT INTO approvals(ts, agent, akcja, repo, sha, opis, komentarz) VALUES (?,?,?,?,?,?,?)",
+        (time.time(), agent, akcja, repo, sha, _clean_line(opis, 350), str(komentarz or "")[:4000]))
+    log(db, agent, "approval", f"prosi o akceptację #{cur.lastrowid}: {akcja} {repo}"
+        + (f" @ {sha[:8]}" if sha else ""))
+    return (f"Wniosek #{cur.lastrowid} ({akcja} {repo}) czeka na akceptację Sentio w dashboardzie. "
+            "Nic nie zostało wypchnięte. Wynik dostaniesz jako [RAPORT] (albo wiadomość, jeśli odrzuci z uwagami / będzie błąd). "
+            "Nie ruszaj repo do decyzji — zmiana HEAD albo brudne drzewo zablokują wykonanie.")
+
+
+def get_approval(db, aid: int):
+    r = db.execute("SELECT * FROM approvals WHERE id = ?", (aid,)).fetchone()
+    return dict(r) if r else None
+
+
+def list_approvals(db, limit=30) -> list:
+    return rows(db.execute(
+        "SELECT id, agent, ts, akcja, repo, sha, opis, komentarz, status, wynik, uwagi, decided_ts "
+        "FROM approvals ORDER BY (status IN ('pending','running')) DESC, id DESC LIMIT ?", (limit,)))
+
+
+def set_approval(db, aid: int, status: str, wynik=None, uwagi=None, only_from=None) -> bool:
+    """Zmiana statusu; only_from = atomowe przejście (np. pending → running tylko raz)."""
+    sql = "UPDATE approvals SET status = ?, wynik = COALESCE(?, wynik), uwagi = COALESCE(?, uwagi), decided_ts = ? WHERE id = ?"
+    args = [status, wynik, uwagi, time.time(), aid]
+    if only_from:
+        sql += " AND status = ?"
+        args.append(only_from)
+    return db.execute(sql, args).rowcount == 1
 
 
 # ---------------------------------------------------------------------- checkin

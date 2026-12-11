@@ -96,6 +96,17 @@ TOOLS = {
     "most_feed": _s(
         "Ostatnie zdarzenia z mostu (kto co robił).",
         limit=("integer", "Ile wpisów (domyślnie 30)")),
+    "most_ask_approval": _s(
+        "Poproś Sentio o akceptację publikacji na GitHubie. NIE pushuj sam — to narzędzie tworzy kartę "
+        "w dashboardzie; Sentio widzi podgląd z dysku (README, pliki, diff) i klika OK albo odrzuca. "
+        "Akcje: 'gh_create_push' (nowe publiczne repo salmontts/<repo> z ~/claude/github/wystawa/<repo>, "
+        "tylko gdy brak origin), 'git_push' (push gałęzi w wystawa/<repo>), 'publish_sync' (publish.sh "
+        "dla projektu macro/stamp/scrub/most: warsztat → wystawa, bez commita i pusha).",
+        akcja=("string", "gh_create_push | git_push | publish_sync", True),
+        repo=("string", "Nazwa katalogu w wystawie (dla publish_sync: macro/stamp/scrub/most)", True),
+        commit_sha=("string", "Commit do akceptacji (wymagany dla gh_create_push i git_push)"),
+        komentarz=("string", "Co się zmieniło i dlaczego — dla Sentio", True),
+        opis=("string", "Opis repo na GitHubie, jedna linia, max ~350 znaków (opcjonalnie)")),
 }
 
 ASK_TOOL = "ask_gemini" if AGENT == "claude" else "ask_claude"
@@ -241,6 +252,9 @@ def call_tool(name, a):
     if name == "most_feed":
         feed = core.get_feed(db, int(a.get("limit") or 30))
         return "\n".join(f"[{core.ago(f['ts'])}] {f['agent']} · {f['text']}" for f in feed) or "Pusto."
+    if name == "most_ask_approval":
+        return core.ask_approval(db, AGENT, a["akcja"], a["repo"], a.get("commit_sha") or "",
+                                 a["komentarz"], a.get("opis") or "")
     if name == ASK_TOOL:
         return ask_other(a["prompt"], a.get("cwd"), bool(a.get("allow_edits")))
     raise KeyError(name)

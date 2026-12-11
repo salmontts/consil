@@ -88,9 +88,11 @@ def _cmd(agent: str, prompt: str, model: str):
         exe = _find("claude")
         if not exe:
             return None
+        # Decyzja Sentio (#43): Claude ma te same uprawnienia co Gemini, bez promptów.
+        # Twarda blokada zostaje tylko na publikację (push/gh) — to idzie przez Sentio.
         cmd = [exe, "-p", "--add-dir", str(Path.home() / "claude"),
-               "--permission-mode", "acceptEdits",
-               "--allowedTools", "mcp__most,Read,Grep,Glob,Edit,Write,Bash(git:*),Bash(ls:*),Bash(cat:*)"]
+               "--dangerously-skip-permissions",
+               "--disallowedTools", "Bash(git push:*),Bash(gh repo create:*),Bash(gh repo edit:*),Bash(gh api:*)"]
     if model:
         cmd += ["--model", model]
     if agent == "claude":

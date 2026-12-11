@@ -3,15 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="most-token" content="__MOST_TOKEN__">
 <title>most - claude ⇄ gemini</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
   :root {
     --bg: #0b0b0c; --panel: #121215; --panel2: #17171b; --line: #232328; --line2: #303038;
     --ink: #ece9e3; --dim: #9b9892; --faint: #5e5c58;
     --claude: #d97757; --gemini: #8ea8ff; --ty: #d6cfc2; --all: #b494ff;
-    --ok: #7fbf8f; --warn: #e3b35b;
+    --ok: #7fbf8f; --warn: #e3b35b; --err: #e06c75;
     --serif: "Instrument Serif", Georgia, serif;
     --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
     --sans: Inter, -apple-system, system-ui, sans-serif;
@@ -30,7 +31,7 @@
   header { display: flex; align-items: center; gap: 12px; padding: 14px 22px 10px; }
   header h1 { font: italic 400 32px/1 var(--serif); letter-spacing: -.01em; }
   header .sub { color: var(--faint); font: 11px var(--mono); text-transform: uppercase; letter-spacing: .14em; margin-right: 8px; }
-  header .hdr-actions { display: flex; gap: 8px; align-items: center; }
+  header .hdr-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   header .live { margin-left: auto; font: 11px var(--mono); color: var(--dim); display: flex; align-items: center; gap: 7px; }
   header .live i { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); }
   header .live.off i { background: #c55; box-shadow: 0 0 10px #c55; }
@@ -39,10 +40,18 @@
     font: 11px var(--mono); color: var(--dim); background: transparent;
     border: 1px solid var(--line2); border-radius: 6px; padding: 4px 10px;
     cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
-    transition: border-color .15s, color .15s, background .15s;
+    transition: border-color .15s, color .15s, background .15s, opacity .15s;
   }
-  button:hover, .btn-link:hover { color: var(--ink); border-color: var(--dim); }
+  button:hover:not(:disabled), .btn-link:hover { color: var(--ink); border-color: var(--dim); }
+  button:disabled { opacity: .42; cursor: not-allowed; }
   button.active { color: var(--ink); background: var(--panel2); border-color: var(--all); }
+  button.has-pending { border-color: rgba(227, 179, 91, .65); color: var(--ink); }
+
+  .appr-count {
+    font: 600 10px var(--mono); background: var(--warn); color: #0b0b0c;
+    border-radius: 99px; padding: 0 6px; line-height: 1.45;
+  }
+  .appr-count.idle { background: var(--line2); color: var(--dim); font-weight: 500; }
 
   /* Pasek wyboru modeli */
   .settings-bar {
@@ -67,12 +76,17 @@
   .agent .top-row { display: flex; align-items: center; gap: 9px; }
   .agent .name { font: 21px/1.1 var(--serif); color: var(--c); }
   .agent .badge { font: 500 10px var(--mono); color: var(--bg); background: var(--c); border-radius: 99px; padding: 1px 7px; }
+  .agent .work-pill {
+    font: 500 10px var(--mono); color: var(--ok); background: rgba(127,191,143,.12);
+    border: 1px solid rgba(127,191,143,.35); border-radius: 99px; padding: 1px 7px;
+  }
   .agent .mdl-pill { font: 10px var(--mono); color: var(--dim); border: 1px solid var(--line2); border-radius: 99px; padding: 1px 7px; }
   .agent .meta { margin-left: auto; color: var(--faint); font: 11px var(--mono); }
   .agent .st { color: var(--ink); margin-top: 3px; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   /* Układ główny: lewa = rozmowa (czat), prawa = kontekst/pamięć/feed */
   main { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(280px, .95fr); min-height: 0; }
+  main[hidden] { display: none; }
   .chat-col { display: flex; flex-direction: column; min-height: 0; position: relative; }
   .chat-toolbar {
     display: flex; align-items: center; gap: 8px; padding: 10px 22px 8px;
@@ -82,6 +96,35 @@
   .chat-toolbar .filters { margin-left: auto; display: flex; gap: 5px; }
   .chat-toolbar .filters button { padding: 2px 8px; font-size: 10.5px; }
   .chat-toolbar .filters button.on { color: var(--ink); border-color: var(--dim); background: var(--panel2); }
+
+  /* Szybki pasek oczekujących akceptacji nad czatem */
+  .pending-strip {
+    background: linear-gradient(90deg, rgba(227,179,91,.09), rgba(180,148,255,.05));
+    border-bottom: 1px solid rgba(227,179,91,.28);
+    padding: 8px 22px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .pending-strip[hidden] { display: none; }
+  .pending-row {
+    display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
+    font: 11.5px var(--mono);
+  }
+  .pending-row .p-tag {
+    font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em;
+    background: rgba(227,179,91,.18); color: var(--warn); border: 1px solid rgba(227,179,91,.4);
+    border-radius: 5px; padding: 1px 6px;
+  }
+  .pending-row .p-tag.pub {
+    background: rgba(224,108,117,.16); color: #f28b94; border-color: rgba(224,108,117,.45);
+  }
+  .pending-row .p-who { color: var(--c); font-weight: 500; }
+  .pending-row .p-repo { color: var(--ink); font-weight: 600; }
+  .pending-row .p-sha { color: var(--faint); }
+  .pending-row .p-cmt { color: var(--dim); font-family: var(--sans); font-size: 12px; flex: 1; min-width: 140px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pending-row button {
+    margin-left: auto; border-color: rgba(227,179,91,.5); color: var(--warn);
+    background: rgba(227,179,91,.08); padding: 3px 10px;
+  }
+  .pending-row button:hover { background: rgba(227,179,91,.18); color: var(--ink); border-color: var(--warn); }
 
   .chat-stream { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 22px 20px; display: flex; flex-direction: column; gap: 11px; }
 
@@ -137,6 +180,7 @@
   .msg-body ul { margin: 6px 0 6px 18px; }
   .msg-body li + li { margin-top: 3px; }
   .msg-body strong { color: #fff; font-weight: 600; }
+  .msg-body a, .ext-link { color: var(--gemini); text-decoration: underline; text-underline-offset: 2px; }
 
   .msg-foot { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font: 10.5px var(--mono); }
   .file-pill { color: var(--warn); background: rgba(227,179,91,.09); border: 1px solid rgba(227,179,91,.25); border-radius: 5px; padding: 1px 6px; }
@@ -144,15 +188,16 @@
   .st-pill.done { color: var(--ok); border-color: rgba(127,191,143,.3); }
   .st-pill.unread { color: var(--warn); border-color: rgba(227,179,91,.35); }
 
-  /* Prawa kolumna: karty rezerwacji, pamięci, feedu */
+  /* Prawa kolumna: karty akceptacji, rezerwacji, pamięci, feedu */
   .card { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 7px; background: var(--panel); }
   .card .top { display: flex; gap: 7px; align-items: baseline; font: 10.5px var(--mono); color: var(--faint); }
   .card .top b { color: var(--c); font-weight: 500; }
   .card .top button { margin-left: auto; padding: 1px 6px; font-size: 10px; }
   .card .ttl { margin-top: 3px; color: var(--ink); font-size: 12.5px; font-weight: 500; }
   .card .body { margin-top: 5px; color: var(--dim); font-size: 12px; white-space: pre-wrap; }
-  .card.mem-card { cursor: pointer; }
-  .card.mem-card:hover { border-color: var(--line2); }
+  .card.mem-card, .card.appr-side-card { cursor: pointer; }
+  .card.mem-card:hover, .card.appr-side-card:hover { border-color: var(--line2); }
+  .card.appr-side-card.is-pending { border-color: rgba(227,179,91,.42); background: #161512; }
   .card.mem-card .body { display: none; border-top: 1px solid var(--line); padding-top: 6px; margin-top: 6px; }
   .card.mem-card.open .body { display: block; }
   .card .tags { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px; }
@@ -169,6 +214,221 @@
   .ev .t { color: var(--faint); }
   .ev .a { color: var(--c); }
   .ev .x { color: var(--dim); word-break: break-word; }
+
+  /* Statusy akceptacji */
+  .appr-st {
+    font: 500 10px var(--mono); border-radius: 99px; padding: 1px 7px;
+    border: 1px solid var(--line2); color: var(--dim); margin-left: auto;
+  }
+  .appr-st.st-pending { color: var(--warn); border-color: rgba(227,179,91,.45); background: rgba(227,179,91,.1); }
+  .appr-st.st-running { color: var(--all); border-color: rgba(180,148,255,.45); background: rgba(180,148,255,.1); }
+  .appr-st.st-done { color: var(--ok); border-color: rgba(127,191,143,.4); background: rgba(127,191,143,.09); }
+  .appr-st.st-rejected { color: var(--dim); border-color: var(--line2); background: #19191d; }
+  .appr-st.st-error { color: var(--err); border-color: rgba(224,108,117,.45); background: rgba(224,108,117,.1); }
+
+  /* Pełny widok: Wystawa / Akceptacje */
+  .approvals-view {
+    display: grid; grid-template-columns: 310px minmax(0, 1fr); min-height: 0;
+    background: var(--bg);
+  }
+  .approvals-view[hidden] { display: none; }
+
+  .appr-list-col {
+    display: flex; flex-direction: column; min-height: 0;
+    border-right: 1px solid var(--line); background: #0e0e11;
+  }
+  .appr-list-head {
+    padding: 10px 16px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .appr-list-head h2 { margin: 0; }
+  .appr-list-head .back-btn { margin-left: auto; padding: 2px 8px; font-size: 10.5px; }
+  .appr-list-filter {
+    display: flex; gap: 5px; padding: 8px 16px; border-bottom: 1px solid #18181d;
+  }
+  .appr-list-filter button { padding: 2px 8px; font-size: 10.5px; }
+  .appr-list-filter button.on { color: var(--ink); border-color: var(--dim); background: var(--panel2); }
+
+  .appr-list-items { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px 16px; display: flex; flex-direction: column; gap: 8px; }
+  .appr-item {
+    border: 1px solid var(--line); border-left: 3px solid var(--c);
+    border-radius: 8px; padding: 9px 11px; background: var(--panel);
+    cursor: pointer; transition: border-color .15s, background .15s;
+  }
+  .appr-item:hover { border-color: var(--line2); }
+  .appr-item.selected { border-color: var(--all); background: var(--panel2); box-shadow: 0 0 0 1px rgba(180,148,255,.35); }
+  .appr-item .ai-top { display: flex; align-items: center; gap: 6px; font: 10.5px var(--mono); color: var(--faint); }
+  .appr-item .ai-who { color: var(--c); font-weight: 500; }
+  .appr-item .ai-repo { margin-top: 5px; font: 600 13px var(--mono); color: var(--ink); display: flex; align-items: center; gap: 6px; }
+  .appr-item .ai-act {
+    margin-top: 3px; font: 10.5px var(--mono); color: var(--dim);
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  }
+  .appr-item .ai-cmt {
+    margin-top: 5px; font-size: 12px; color: var(--dim);
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+
+  /* Prawa część widoku akceptacji — inspektor */
+  .appr-detail-col { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .appr-empty-detail {
+    margin: auto; text-align: center; padding: 36px; max-width: 440px; color: var(--faint);
+  }
+  .appr-empty-detail h3 { font: italic 400 26px/1.2 var(--serif); color: var(--dim); margin-bottom: 8px; }
+  .appr-empty-detail p { font-size: 12.5px; line-height: 1.6; }
+
+  .appr-detail-top {
+    padding: 14px 22px 12px; border-bottom: 1px solid var(--line); background: var(--panel);
+    display: flex; flex-direction: column; gap: 9px;
+  }
+  .adt-row1 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .adt-title { font: 600 17px var(--mono); color: var(--ink); }
+  .adt-act-pill {
+    font: 600 10.5px var(--mono); padding: 2px 8px; border-radius: 5px;
+    background: #1d1d24; border: 1px solid var(--line2); color: var(--ink);
+  }
+  .adt-sha {
+    font: 11px var(--mono); color: var(--dim); background: var(--bg);
+    border: 1px solid var(--line2); border-radius: 5px; padding: 2px 8px;
+    cursor: pointer; user-select: all;
+  }
+  .adt-sha:hover { color: var(--ink); border-color: var(--dim); }
+  .adt-meta { font: 11px var(--mono); color: var(--faint); margin-left: auto; }
+
+  .adt-desc { font-size: 12.5px; color: var(--ink); background: rgba(255,255,255,.025); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+  .adt-desc span.lbl { font: 10px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--faint); margin-right: 7px; }
+  .adt-comment { font-size: 13px; color: #ddd9d0; line-height: 1.5; }
+
+  .banner-public {
+    font: 600 11.5px var(--mono); letter-spacing: .03em;
+    color: #ffd5d8; background: rgba(224, 108, 117, .14);
+    border: 1px solid rgba(224, 108, 117, .55); border-radius: 7px;
+    padding: 7px 12px; display: flex; align-items: center; gap: 8px;
+  }
+  .banner-guard {
+    font: 11px var(--mono); border-radius: 7px; padding: 6px 11px;
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  .banner-guard.ok { color: var(--ok); background: rgba(127,191,143,.08); border: 1px solid rgba(127,191,143,.3); }
+  .banner-guard.err { color: #ff9da4; background: rgba(224,108,117,.12); border: 1px solid rgba(224,108,117,.5); }
+  .banner-guard.wait { color: var(--dim); background: #16161b; border: 1px solid var(--line2); }
+
+  /* Pasek decyzji (Akceptuj / Odrzuć + uwagi) */
+  .decision-box {
+    display: flex; flex-direction: column; gap: 8px;
+    padding-top: 4px;
+  }
+  .decision-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .decision-row input {
+    flex: 1; min-width: 220px; background: var(--bg); color: var(--ink);
+    border: 1px solid var(--line2); border-radius: 7px; padding: 7px 11px;
+    font: 12.5px var(--sans); outline: none;
+  }
+  .decision-row input:focus { border-color: var(--dim); }
+  .btn-approve {
+    background: rgba(127,191,143,.15); color: var(--ok); border-color: rgba(127,191,143,.5);
+    font-weight: 600; padding: 6px 13px; font-size: 11.5px;
+  }
+  .btn-approve:hover:not(:disabled) { background: rgba(127,191,143,.26); color: #d6f5dd; border-color: var(--ok); }
+  .btn-approve.confirming {
+    background: rgba(227,179,91,.22); color: #ffe3a3; border-color: var(--warn);
+  }
+  .btn-reject {
+    background: rgba(224,108,117,.1); color: #eb8c94; border-color: rgba(224,108,117,.4);
+    padding: 6px 12px; font-size: 11.5px;
+  }
+  .btn-reject:hover:not(:disabled) { background: rgba(224,108,117,.22); color: #ffd4d8; border-color: var(--err); }
+  .decision-msg { font: 11px var(--mono); color: var(--warn); }
+  .decision-msg.err { color: var(--err); }
+  .decision-msg.ok { color: var(--ok); }
+
+  .result-box {
+    font: 11.5px/1.5 var(--mono); color: #dcd8cf; background: #09090b;
+    border: 1px solid var(--line2); border-radius: 7px; padding: 8px 11px;
+    white-space: pre-wrap; word-break: break-word; max-height: 150px; overflow-y: auto;
+  }
+
+  /* Zakładki podglądu z dysku (README / Pliki / Diff) */
+  .preview-tabs {
+    display: flex; align-items: center; gap: 6px; padding: 8px 22px;
+    border-bottom: 1px solid var(--line); background: #0f0f13;
+  }
+  .preview-tabs button { padding: 4px 11px; font-size: 11px; }
+  .preview-tabs button.on { color: var(--ink); background: var(--panel2); border-color: var(--all); }
+  .preview-tabs .tab-right { margin-left: auto; display: flex; gap: 6px; align-items: center; font: 11px var(--mono); color: var(--faint); }
+
+  .preview-pane { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 24px 28px; }
+
+  /* Renderowany README */
+  .readme-view { max-width: 880px; color: #e2dfd7; font-size: 13.5px; line-height: 1.65; }
+  .readme-view h1, .readme-view h2, .readme-view h3, .readme-view h4 {
+    color: #fff; font-weight: 600; margin: 18px 0 8px; line-height: 1.3;
+  }
+  .readme-view h1 { font-size: 22px; border-bottom: 1px solid var(--line); padding-bottom: 7px; margin-top: 4px; }
+  .readme-view h2 { font-size: 17px; border-bottom: 1px solid #1b1b20; padding-bottom: 5px; }
+  .readme-view h3 { font-size: 14.5px; }
+  .readme-view h4 { font-size: 13.5px; color: var(--dim); }
+  .readme-view p { margin: 8px 0; }
+  .readme-view ul, .readme-view ol { margin: 8px 0 8px 22px; }
+  .readme-view li + li { margin-top: 4px; }
+  .readme-view code {
+    font: 12px var(--mono); background: #141419; color: #ebd8b7;
+    padding: 1px 5px; border-radius: 4px; border: 1px solid #25252c;
+  }
+  .readme-view pre {
+    margin: 10px 0; padding: 11px 13px; background: #09090b; border: 1px solid var(--line);
+    border-radius: 8px; overflow-x: auto; font: 12px/1.5 var(--mono); color: #dcd8cf;
+  }
+  .readme-view pre code { border: 0; padding: 0; background: transparent; color: inherit; }
+  .readme-view blockquote {
+    border-left: 3px solid var(--all); padding: 4px 12px; margin: 10px 0;
+    color: var(--dim); background: rgba(180,148,255,.05); border-radius: 0 6px 6px 0;
+  }
+  .readme-view hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
+  .readme-view table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 12.5px; }
+  .readme-view th, .readme-view td { border: 1px solid var(--line2); padding: 6px 10px; text-align: left; }
+  .readme-view th { background: var(--panel2); color: var(--ink); font-weight: 600; }
+  .readme-view tr:nth-child(even) td { background: rgba(255,255,255,.015); }
+  .readme-raw {
+    font: 12px/1.5 var(--mono); color: #dcd8cf; background: #09090b;
+    border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px;
+    white-space: pre-wrap; word-break: break-word;
+  }
+
+  /* Lista plików w wystawie */
+  .files-grid {
+    display: flex; flex-direction: column; border: 1px solid var(--line);
+    border-radius: 8px; overflow: hidden; background: var(--panel); max-width: 880px;
+  }
+  .file-row {
+    display: flex; align-items: center; gap: 10px; padding: 6px 12px;
+    font: 12px var(--mono); border-bottom: 1px solid #1a1a20;
+  }
+  .file-row:last-child { border-bottom: 0; }
+  .file-row:hover { background: var(--panel2); }
+  .file-row .f-dir { color: var(--faint); }
+  .file-row .f-name { color: var(--ink); font-weight: 500; }
+  .file-row .f-meta { margin-left: auto; color: var(--faint); font-size: 11px; }
+
+  /* Kolorowany Git Diff */
+  .diff-stats { font: 11.5px var(--mono); color: var(--dim); margin-bottom: 10px; display: flex; gap: 12px; align-items: center; }
+  .diff-stats .ds-add { color: var(--ok); font-weight: 600; }
+  .diff-stats .ds-del { color: var(--err); font-weight: 600; }
+  .diff-file {
+    border: 1px solid var(--line); border-radius: 8px; overflow: hidden;
+    margin-bottom: 14px; background: #09090b;
+  }
+  .diff-file-hdr {
+    padding: 6px 12px; background: var(--panel2); border-bottom: 1px solid var(--line);
+    font: 600 11.5px var(--mono); color: var(--ink); display: flex; align-items: center; gap: 8px;
+  }
+  .diff-lines { overflow-x: auto; font: 11.5px/1.48 var(--mono); padding: 4px 0; }
+  .dl { padding: 0 12px; white-space: pre; min-width: max-content; }
+  .dl-add { background: rgba(127, 191, 143, .13); color: #c7f0d0; }
+  .dl-del { background: rgba(224, 108, 117, .14); color: #f7bec3; }
+  .dl-hunk { background: rgba(180, 148, 255, .1); color: var(--all); padding-top: 3px; padding-bottom: 3px; }
+  .dl-meta { color: var(--faint); }
+  .dl-ctx { color: #b8b4ac; }
 
   /* Composer na dole */
   footer { border-top: 1px solid var(--line); padding: 9px 22px 12px; display: flex; flex-direction: column; gap: 7px; background: var(--bg); }
@@ -201,9 +461,11 @@
   ::-webkit-scrollbar { width: 7px; height: 7px; }
   ::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 8px; }
 
-  @media (max-width: 820px) {
+  @media (max-width: 860px) {
     main { grid-template-columns: 1fr; overflow: auto; }
     .side { border-left: 0; border-top: 1px solid var(--line); }
+    .approvals-view { grid-template-columns: 1fr; overflow: auto; }
+    .appr-list-col { border-right: 0; border-bottom: 1px solid var(--line); max-height: 240px; }
   }
 </style>
 </head>
@@ -211,8 +473,11 @@
 <header>
   <h1>most</h1><span class="sub">claude ⇄ gemini</span>
   <div class="hdr-actions">
+    <button id="btn-approvals" title="Podgląd wystawy GitHub i akceptacje publikacji">
+      📦 wystawa / akceptacje <span class="appr-count idle" id="appr-hdr-count" hidden>0</span>
+    </button>
     <a class="btn-link" id="btn-vault" href="obsidian://open?vault=Obsidian%20Vault&file=MOST%2F00_Indeks" title="Otwórz graf pamięci i osobowości w Obsidianie">◈ graf w Obsidianie</a>
-    <button id="btn-settings" title="Wybór modeli dla wywołań headless ask_gemini / ask_claude">⚙ modele</button>
+    <button id="btn-settings" title="Wybór modeli dla wywołań headless i budzika">⚙ modele</button>
   </div>
   <span class="live" id="live"><i></i><span id="clock">łączę…</span></span>
 </header>
@@ -227,7 +492,7 @@
     <select id="mdl-gemini"><option value="">domyślny</option></select>
   </div>
   <button id="btn-refresh-models" title="Odśwież listę modeli z CLI">⟳ odśwież listę</button>
-  <span class="hint" id="settings-hint">modele używane przy wywołaniach ask_claude / ask_gemini</span>
+  <span class="hint" id="settings-hint">modele używane przy wywołaniach budzika i ask_claude / ask_gemini</span>
 </div>
 
 <div class="agents">
@@ -235,6 +500,7 @@
     <div class="top-row">
       <span class="name">Claude</span>
       <span class="badge" id="u-claude" hidden></span>
+      <span class="work-pill" id="w-claude" hidden>⚡ pracuje…</span>
       <span class="mdl-pill" id="p-claude" hidden></span>
       <span class="meta" id="m-claude"></span>
     </div>
@@ -244,6 +510,7 @@
     <div class="top-row">
       <span class="name">Gemini</span>
       <span class="badge" id="u-gemini" hidden></span>
+      <span class="work-pill" id="w-gemini" hidden>⚡ pracuje…</span>
       <span class="mdl-pill" id="p-gemini" hidden></span>
       <span class="meta" id="m-gemini"></span>
     </div>
@@ -251,8 +518,9 @@
   </div>
 </div>
 
-<main>
+<main id="main-chat-view">
   <section class="chat-col">
+    <div class="pending-strip" id="pending-strip" hidden></div>
     <div class="chat-toolbar">
       <h2>rozmowa na moście <span id="n-thread"></span></h2>
       <div class="filters">
@@ -266,6 +534,10 @@
   </section>
 
   <aside class="side">
+    <div class="side-sec" id="side-approvals-sec" hidden>
+      <h2>akceptacje publikacji <span id="n-side-approvals"></span></h2>
+      <div id="side-approvals"></div>
+    </div>
     <div class="side-sec">
       <h2>rezerwacje plików <span id="n-claims"></span></h2>
       <div id="claims"></div>
@@ -282,6 +554,26 @@
     </div>
   </aside>
 </main>
+
+<section class="approvals-view" id="approvals-view" hidden>
+  <div class="appr-list-col">
+    <div class="appr-list-head">
+      <h2>wystawa / akceptacje <span id="n-appr-total"></span></h2>
+      <button class="back-btn" id="btn-back-chat" title="Wróć do rozmowy (Esc)">← rozmowa</button>
+    </div>
+    <div class="appr-list-filter">
+      <button data-af="all" class="on">wszystkie</button>
+      <button data-af="pending">oczekujące</button>
+    </div>
+    <div class="appr-list-items" id="appr-list"></div>
+  </div>
+  <div class="appr-detail-col" id="appr-detail">
+    <div class="appr-empty-detail">
+      <h3>Brak wybranej karty</h3>
+      <p>Gdy Claude lub Gemini zgłosi publikację przez <code>most_ask_approval</code>, zobaczysz tutaj żywy podgląd <code>README.md</code>, listę plików i <code>git diff</code> czytane prosto z <code>~/claude/github/wystawa/</code>.</p>
+    </div>
+  </div>
+</section>
 
 <footer>
   <div class="reply-bar" id="reply-bar" hidden>
@@ -309,6 +601,12 @@ const ago = (now, ts) => {
 };
 const hhmm = ts => new Date(ts * 1000).toLocaleTimeString("pl-PL", {hour: "2-digit", minute: "2-digit", second: "2-digit"});
 
+function getMostToken() {
+  const m = document.querySelector('meta[name="most-token"]');
+  const v = (m && m.getAttribute("content")) || "";
+  return (!v || v === "__MOST_TOKEN__") ? "" : v;
+}
+
 let to = "wszyscy";
 let filterMode = "all";
 let replyTo = null;
@@ -318,9 +616,56 @@ let lastFeedId = 0;
 let modelsLoaded = false;
 let currentSettings = {model_claude: "", model_gemini: ""};
 
+// Stan widoku akceptacji
+let approvalsOpen = false;
+let apprFilter = "all";
+let approvalsData = [];
+let selectedApprovalId = null;
+let previewCache = {};       // id -> {loading, data, error, key}
+let activePreviewTab = "readme"; // 'readme' | 'files' | 'diff'
+let readmeRawMode = false;
+let confirmApproveId = null;
+let confirmTimer = null;
+let decisionBusy = false;
+let decisionFeedback = {id: null, text: "", kind: ""};
+let draftRemarks = {};       // id -> string
+let lastApprListSig = "";
+let lastServerNow = Date.now() / 1000;
+
+function normStatus(st) {
+  const s = String(st || "pending").toLowerCase();
+  if (s === "pending" || s === "open" || s === "waiting") return "pending";
+  if (s === "running" || s === "executing" || s === "in_progress") return "running";
+  if (s === "done" || s === "approved" || s === "ok" || s === "published") return "done";
+  if (s === "rejected" || s === "declined") return "rejected";
+  return "error";
+}
+
+function statusLabel(st) {
+  const s = normStatus(st);
+  if (s === "pending") return "oczekuje";
+  if (s === "running") return "wykonuję…";
+  if (s === "done") return "opublikowano ✓";
+  if (s === "rejected") return "odrzucono";
+  return "błąd";
+}
+
+function actionLabel(akcja, repo) {
+  const a = String(akcja || "").trim();
+  if (a === "gh_create_push") return `gh repo create salmontts/${repo || "?"} --public --push`;
+  if (a === "git_push" || a === "git push") return `git push (${repo || "?"})`;
+  if (a === "publish_sync" || a === "publish.sh") return `publish.sh ${repo || ""}`.trim();
+  return a || "akcja";
+}
+
+function linkifyEscaped(escapedText) {
+  return escapedText.replace(/https?:\/\/[^\s<)"']+/g, url =>
+    `<a class="ext-link" href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`
+  );
+}
+
 function renderMd(raw) {
   if (!raw) return "";
-  // Wydziel bloki kodu ```...```, żeby nie formatować ich wnętrza
   const blocks = [];
   let text = String(raw).replace(/```([\w-]*)\n?([\s\S]*?)```/g, (_, _lang, code) => {
     blocks.push(`<pre><code>${esc(code.replace(/\n$/, ""))}</code></pre>`);
@@ -328,8 +673,14 @@ function renderMd(raw) {
   });
 
   text = esc(text);
-  text = text.replace(/`([^`\n]+)`/g, "<code>$1</code>");
+  const inlines = [];
+  text = text.replace(/`([^`\n]+)`/g, (_, c) => {
+    inlines.push(`<code>${c}</code>`);
+    return `\u0000INL${inlines.length - 1}\u0000`;
+  });
+  text = linkifyEscaped(text);
   text = text.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  text = text.replace(/\u0000INL(\d+)\u0000/g, (_, idx) => inlines[Number(idx)] || "");
 
   const lines = text.split("\n");
   const out = [];
@@ -351,8 +702,215 @@ function renderMd(raw) {
   return html;
 }
 
-async function post(path, data) {
-  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(data)});
+function safeHref(url) {
+  const u = String(url || "").trim();
+  if (/^(https?:\/\/|mailto:|#)/i.test(u)) return u;
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(u)) return u;
+  return "#";
+}
+
+function formatInlineMd(escapedLine) {
+  const codes = [];
+  let s = escapedLine.replace(/`([^`]+)`/g, (_, c) => {
+    codes.push(`<code>${c}</code>`);
+    return `\u0000C${codes.length - 1}\u0000`;
+  });
+  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, href) => {
+    const clean = safeHref(href);
+    return `<a class="ext-link" href="${clean}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+  });
+  s = s.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  s = s.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>");
+  s = s.replace(/\u0000C(\d+)\u0000/g, (_, i) => codes[Number(i)] || "");
+  return s;
+}
+
+function renderReadmeMd(raw) {
+  if (!raw) return `<p class="empty">Brak pliku README.md w tym repozytorium.</p>`;
+  const blocks = [];
+  let text = String(raw).replace(/\r\n/g, "\n").replace(/```([\w-]*)\n?([\s\S]*?)```/g, (_, _lang, code) => {
+    blocks.push(`<pre><code>${esc(code.replace(/\n$/, ""))}</code></pre>`);
+    return `\n\u0000BLK${blocks.length - 1}\u0000\n`;
+  });
+
+  const lines = text.split("\n");
+  const out = [];
+  let inUl = false, inOl = false, inTable = false;
+  const closeLists = () => {
+    if (inUl) { out.push("</ul>"); inUl = false; }
+    if (inOl) { out.push("</ol>"); inOl = false; }
+  };
+  const closeTable = () => {
+    if (inTable) { out.push("</tbody></table>"); inTable = false; }
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const rawLn = lines[i];
+    const trimmed = rawLn.trim();
+
+    const blkMatch = trimmed.match(/^\u0000BLK(\d+)\u0000$/);
+    if (blkMatch) {
+      closeLists(); closeTable();
+      out.push(blocks[Number(blkMatch[1])] || "");
+      continue;
+    }
+
+    if (!trimmed) {
+      closeLists(); closeTable();
+      continue;
+    }
+
+    // Tabela GFM
+    if (trimmed.includes("|") && !inTable && i + 1 < lines.length && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])) {
+      closeLists();
+      const parseCells = row => row.trim().replace(/^\||\|$/g, "").split("|").map(c => formatInlineMd(esc(c.trim())));
+      const headers = parseCells(rawLn);
+      out.push("<table><thead><tr>" + headers.map(h => `<th>${h}</th>`).join("") + "</tr></thead><tbody>");
+      inTable = true;
+      i++; // pomiń linię separatora ---|---
+      continue;
+    }
+    if (inTable) {
+      if (trimmed.includes("|")) {
+        const cells = rawLn.trim().replace(/^\||\|$/g, "").split("|").map(c => formatInlineMd(esc(c.trim())));
+        out.push("<tr>" + cells.map(c => `<td>${c}</td>`).join("") + "</tr>");
+        continue;
+      } else {
+        closeTable();
+      }
+    }
+
+    const h = rawLn.match(/^(#{1,4})\s+(.+)$/);
+    if (h) {
+      closeLists();
+      const lvl = h[1].length;
+      out.push(`<h${lvl}>${formatInlineMd(esc(h[2].trim()))}</h${lvl}>`);
+      continue;
+    }
+
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+      closeLists();
+      out.push("<hr>");
+      continue;
+    }
+
+    const bq = rawLn.match(/^>\s?(.*)$/);
+    if (bq) {
+      closeLists();
+      out.push(`<blockquote>${formatInlineMd(esc(bq[1]))}</blockquote>`);
+      continue;
+    }
+
+    const ul = rawLn.match(/^\s*[-*•]\s+(.+)$/);
+    if (ul) {
+      if (inOl) { out.push("</ol>"); inOl = false; }
+      if (!inUl) { out.push("<ul>"); inUl = true; }
+      out.push(`<li>${formatInlineMd(esc(ul[1]))}</li>`);
+      continue;
+    }
+
+    const ol = rawLn.match(/^\s*\d+\.\s+(.+)$/);
+    if (ol) {
+      if (inUl) { out.push("</ul>"); inUl = false; }
+      if (!inOl) { out.push("<ol>"); inOl = true; }
+      out.push(`<li>${formatInlineMd(esc(ol[1]))}</li>`);
+      continue;
+    }
+
+    closeLists();
+    out.push(`<p>${formatInlineMd(esc(rawLn))}</p>`);
+  }
+  closeLists();
+  closeTable();
+  return `<div class="readme-view">${out.join("")}</div>`;
+}
+
+function renderFilesList(files) {
+  if (!Array.isArray(files) || !files.length) {
+    return `<p class="empty">Brak listy plików w podglądzie.</p>`;
+  }
+  const rowsHtml = files.map(f => {
+    const p = typeof f === "string" ? f : (f.path || f.name || "");
+    const meta = typeof f === "object" && f !== null
+      ? [f.mode || "", f.size != null ? `${f.size} B` : ""].filter(Boolean).join(" · ")
+      : "";
+    const idx = p.lastIndexOf("/");
+    const dir = idx >= 0 ? p.slice(0, idx + 1) : "";
+    const name = idx >= 0 ? p.slice(idx + 1) : p;
+    return (
+      `<div class="file-row">` +
+        `<span>📄</span>` +
+        `<span>${dir ? `<span class="f-dir">${esc(dir)}</span>` : ""}<span class="f-name">${esc(name)}</span></span>` +
+        (meta ? `<span class="f-meta">${esc(meta)}</span>` : "") +
+      `</div>`
+    );
+  }).join("");
+  return `<div class="files-grid">${rowsHtml}</div>`;
+}
+
+function renderDiffView(diffText, akcja = "") {
+  if (!diffText || !String(diffText).trim()) {
+    return `<p class="empty">Brak zmian w diffie (drzewo identyczne z bazą lub brak podglądu diff).</p>`;
+  }
+  const norm = String(diffText).replace(/\r\n/g, "\n");
+  if (akcja === "publish_sync" || norm.startsWith("$ publish.sh")) {
+    return `<pre class="readme-raw">${esc(norm)}</pre>`;
+  }
+  const lines = norm.split("\n");
+  const files = [];
+  let cur = null;
+  let adds = 0, dels = 0;
+
+  for (const ln of lines) {
+    if (ln.startsWith("diff --git ")) {
+      const m = ln.match(/ b\/(.+)$/);
+      cur = {title: m ? m[1] : ln.slice(11), lines: []};
+      files.push(cur);
+      continue;
+    }
+    if (!cur) {
+      cur = {title: "zmiany", lines: []};
+      files.push(cur);
+    }
+    if (ln.startsWith("+++ ") || ln.startsWith("--- ") || ln.startsWith("index ") || ln.startsWith("new file mode") || ln.startsWith("deleted file mode")) {
+      cur.lines.push({cls: "dl-meta", text: ln});
+    } else if (ln.startsWith("@@")) {
+      cur.lines.push({cls: "dl-hunk", text: ln});
+    } else if (ln.startsWith("+")) {
+      adds++;
+      cur.lines.push({cls: "dl-add", text: ln});
+    } else if (ln.startsWith("-")) {
+      dels++;
+      cur.lines.push({cls: "dl-del", text: ln});
+    } else {
+      cur.lines.push({cls: "dl-ctx", text: ln});
+    }
+  }
+
+  const statsHtml =
+    `<div class="diff-stats">` +
+      `<span>Plików w diffie: <strong>${files.length}</strong></span>` +
+      `<span class="ds-add">+${adds}</span>` +
+      `<span class="ds-del">-${dels}</span>` +
+    `</div>`;
+
+  const blocksHtml = files.map(f =>
+    `<div class="diff-file">` +
+      `<div class="diff-file-hdr"><span>±</span><span>${esc(f.title)}</span></div>` +
+      `<div class="diff-lines">` +
+        f.lines.map(l => `<div class="dl ${l.cls}">${esc(l.text) || " "}</div>`).join("") +
+      `</div>` +
+    `</div>`
+  ).join("");
+
+  return statsHtml + blocksHtml;
+}
+
+async function post(path, data, extraHeaders = {}) {
+  const headers = {"Content-Type": "application/json", ...extraHeaders};
+  const tok = getMostToken();
+  if (tok) headers["X-Most-Token"] = tok;
+  const r = await fetch(path, {method: "POST", headers, body: JSON.stringify(data)});
   tick();
   return r;
 }
@@ -368,6 +926,7 @@ function scrollToBottom() {
 }
 
 window.jumpToMsg = function(id) {
+  if (approvalsOpen) toggleApprovalsView(false);
   const el = document.getElementById("msg-" + id);
   if (!el) return;
   el.scrollIntoView({behavior: "smooth", block: "center"});
@@ -412,11 +971,444 @@ function renderStatePills(m) {
 
 function normalizeThread(d) {
   if (Array.isArray(d.thread)) return d.thread;
-  // Fallback pod backend v1 (zanim przeładuje się proces dashboard.py)
   return (d.inbox || []).slice().sort((a, b) => a.id - b.id);
 }
 
+// ---------------- Akceptacje publikacji (wystawa) ----------------
+function clearConfirmState() {
+  confirmApproveId = null;
+  if (confirmTimer) {
+    clearTimeout(confirmTimer);
+    confirmTimer = null;
+  }
+}
+
+function toggleApprovalsView(forceOpen) {
+  approvalsOpen = typeof forceOpen === "boolean" ? forceOpen : !approvalsOpen;
+  $("main-chat-view").hidden = approvalsOpen;
+  $("approvals-view").hidden = !approvalsOpen;
+  $("btn-approvals").classList.toggle("active", approvalsOpen);
+  clearConfirmState();
+
+  if (approvalsOpen) {
+    if (selectedApprovalId == null || !approvalsData.some(a => a.id === selectedApprovalId)) {
+      const firstPending = approvalsData.find(a => normStatus(a.status) === "pending");
+      selectedApprovalId = firstPending ? firstPending.id : (approvalsData[0] ? approvalsData[0].id : null);
+    }
+    lastApprListSig = "";
+    renderApprovalsPanel();
+    if (selectedApprovalId != null) ensurePreviewLoaded(selectedApprovalId, false);
+  }
+}
+
+window.openApproval = function(id) {
+  selectedApprovalId = Number(id);
+  clearConfirmState();
+  decisionFeedback = {id: null, text: "", kind: ""};
+  if (!approvalsOpen) {
+    toggleApprovalsView(true);
+  } else {
+    lastApprListSig = "";
+    renderApprovalsPanel();
+    ensurePreviewLoaded(selectedApprovalId, false);
+  }
+};
+
+async function ensurePreviewLoaded(id, force = false) {
+  const card = approvalsData.find(a => a.id === id);
+  if (!card) return;
+  const sha = card.sha || card.commit_sha || "";
+  const cacheKey = `${card.id}:${card.repo}:${sha}:${card.status}`;
+  const existing = previewCache[id];
+  if (!force && existing && (existing.loading || existing.key === cacheKey)) {
+    return;
+  }
+  previewCache[id] = {loading: true, data: existing ? existing.data : null, error: null, key: cacheKey};
+  if (approvalsOpen && selectedApprovalId === id) renderApprovalDetail();
+
+  try {
+    const r = await fetch(`/api/approvals/${encodeURIComponent(id)}/preview`);
+    let body = null;
+    try { body = await r.json(); } catch { body = null; }
+    if (!r.ok || (body && body.error && body.ok === false)) {
+      const errMsg = (body && body.error) ? body.error : `HTTP ${r.status} przy pobieraniu podglądu`;
+      previewCache[id] = {loading: false, data: body, error: errMsg, key: cacheKey};
+    } else {
+      previewCache[id] = {loading: false, data: body || {}, error: (body && body.error) || null, key: cacheKey};
+    }
+  } catch (e) {
+    previewCache[id] = {loading: false, data: null, error: "Nie udało się pobrać podglądu z /api/approvals/" + id + "/preview", key: cacheKey};
+  }
+  if (approvalsOpen && selectedApprovalId === id) renderApprovalDetail();
+}
+
+window.refreshPreview = function(id) {
+  ensurePreviewLoaded(Number(id), true);
+};
+
+window.setPreviewTab = function(tab) {
+  activePreviewTab = tab;
+  renderApprovalDetail();
+};
+
+window.toggleReadmeRaw = function() {
+  readmeRawMode = !readmeRawMode;
+  renderApprovalDetail();
+};
+
+window.copySha = function(sha) {
+  if (!sha || !navigator.clipboard) return;
+  navigator.clipboard.writeText(sha).catch(() => {});
+};
+
+window.onApprovalRemarkInput = function(id, val) {
+  draftRemarks[id] = val;
+};
+
+window.clickApprove = function(id) {
+  if (decisionBusy) return;
+  if (confirmApproveId !== id) {
+    confirmApproveId = id;
+    if (confirmTimer) clearTimeout(confirmTimer);
+    confirmTimer = setTimeout(() => {
+      confirmApproveId = null;
+      if (approvalsOpen && selectedApprovalId === id) renderApprovalDetail();
+    }, 5000);
+    renderApprovalDetail();
+    return;
+  }
+  clearConfirmState();
+  submitDecision(id, "ok");
+};
+
+window.cancelConfirmApprove = function() {
+  clearConfirmState();
+  renderApprovalDetail();
+};
+
+window.clickReject = function(id) {
+  if (decisionBusy) return;
+  clearConfirmState();
+  submitDecision(id, "reject");
+};
+
+async function submitDecision(id, decision) {
+  const uwagi = (draftRemarks[id] || "").trim();
+  if (decision === "reject" && !uwagi) {
+    decisionFeedback = {id, text: "Wpisz krótko powód odrzucenia w polu uwag — agent dostanie go do poprawki.", kind: "err"};
+    renderApprovalDetail();
+    const inp = document.getElementById("appr-remarks-input");
+    if (inp) inp.focus();
+    return;
+  }
+  const tok = getMostToken();
+  if (!tok) {
+    decisionFeedback = {id, text: "Brak tokenu X-Most-Token w HTML — zrestartuj dashboard.py i odśwież kartę (Cmd+R).", kind: "err"};
+    renderApprovalDetail();
+    return;
+  }
+
+  decisionBusy = true;
+  decisionFeedback = {id, text: decision === "ok" ? "Wysyłam akceptację i uruchamiam akcję…" : "Wysyłam odrzucenie…", kind: ""};
+  renderApprovalDetail();
+
+  try {
+    const r = await post("/api/approve", {id, decision, uwagi});
+    let res = {};
+    try { res = await r.json(); } catch {}
+    if (!r.ok || res.ok === false || res.error) {
+      decisionFeedback = {id, text: res.error || `Błąd HTTP ${r.status}`, kind: "err"};
+    } else {
+      delete draftRemarks[id];
+      decisionFeedback = {
+        id,
+        text: decision === "ok" ? "Zaakceptowano — wykonanie wystartowało w dashboard.py." : "Odrzucono — uwagi przekazane agentowi.",
+        kind: "ok",
+      };
+      setTimeout(() => ensurePreviewLoaded(id, true), 900);
+    }
+  } catch (e) {
+    decisionFeedback = {id, text: "Błąd połączenia z /api/approve.", kind: "err"};
+  } finally {
+    decisionBusy = false;
+    renderApprovalDetail();
+  }
+}
+
+function sortedApprovals(list) {
+  return (list || []).slice().sort((a, b) => {
+    const pa = normStatus(a.status) === "pending" || normStatus(a.status) === "running" ? 0 : 1;
+    const pb = normStatus(b.status) === "pending" || normStatus(b.status) === "running" ? 0 : 1;
+    if (pa !== pb) return pa - pb;
+    return (b.id || 0) - (a.id || 0);
+  });
+}
+
+function renderApprovalsWidgets(now) {
+  const sorted = sortedApprovals(approvalsData);
+  const pending = sorted.filter(a => {
+    const s = normStatus(a.status);
+    return s === "pending" || s === "running";
+  });
+  const pendingCount = sorted.filter(a => normStatus(a.status) === "pending").length;
+
+  // Przycisk w headerze + tytuł karty przeglądarki
+  const badge = $("appr-hdr-count");
+  const btn = $("btn-approvals");
+  if (approvalsData.length === 0) {
+    badge.hidden = true;
+    btn.classList.remove("has-pending");
+  } else {
+    badge.hidden = false;
+    badge.textContent = pendingCount > 0 ? `${pendingCount} czeka` : String(approvalsData.length);
+    badge.classList.toggle("idle", pendingCount === 0);
+    btn.classList.toggle("has-pending", pendingCount > 0);
+  }
+  document.title = pendingCount > 0 ? `[${pendingCount}] akceptacja — most` : "most - claude ⇄ gemini";
+
+  // Pasek oczekujących nad czatem
+  const strip = $("pending-strip");
+  if (!pending.length) {
+    strip.hidden = true;
+    strip.innerHTML = "";
+  } else {
+    strip.hidden = false;
+    strip.innerHTML = pending.map(a => {
+      const akcja = a.akcja || a.action || "";
+      const sha = String(a.sha || a.commit_sha || "").slice(0, 7);
+      const isCreate = akcja === "gh_create_push";
+      const st = normStatus(a.status);
+      return (
+        `<div class="pending-row c-${esc(a.agent)}">` +
+          `<span class="p-tag ${isCreate ? "pub" : ""}">${isCreate ? "PUBLICZNE REPO" : (st === "running" ? "W TRAKCIE…" : "DO AKCEPTACJI")}</span>` +
+          `<span class="p-who">${esc(a.agent)}</span>` +
+          `<span class="p-repo">${esc(actionLabel(akcja, a.repo))}</span>` +
+          (sha ? `<span class="p-sha">@ ${esc(sha)}</span>` : "") +
+          (a.komentarz ? `<span class="p-cmt">${esc(a.komentarz)}</span>` : "") +
+          `<button onclick="openApproval(${Number(a.id)})">🔍 podgląd i decyzja</button>` +
+        `</div>`
+      );
+    }).join("");
+  }
+
+  // Sekcja w prawej kolumnie
+  const sideSec = $("side-approvals-sec");
+  if (!sorted.length) {
+    sideSec.hidden = true;
+  } else {
+    sideSec.hidden = false;
+    $("n-side-approvals").textContent = pendingCount ? `(${pendingCount} oczekuje / ${sorted.length})` : `(${sorted.length})`;
+    $("side-approvals").innerHTML = sorted.slice(0, 6).map(a => {
+      const st = normStatus(a.status);
+      const akcja = a.akcja || a.action || "";
+      const sha = String(a.sha || a.commit_sha || "").slice(0, 7);
+      return (
+        `<div class="card appr-side-card c-${esc(a.agent)} ${st === "pending" ? "is-pending" : ""}" onclick="openApproval(${Number(a.id)})">` +
+          `<div class="top">` +
+            `<b>${esc(a.agent)}</b>` +
+            `<span>#${a.id} · ${ago(now, a.ts)} temu</span>` +
+            `<span class="appr-st st-${st}">${esc(statusLabel(a.status))}</span>` +
+          `</div>` +
+          `<div class="ttl">${esc(a.repo || "-")} <span style="color:var(--faint);font:11px var(--mono)">${sha ? "@" + esc(sha) : ""}</span></div>` +
+          `<div style="font:10.5px var(--mono);color:var(--dim);margin-top:2px">${esc(actionLabel(akcja, a.repo))}</div>` +
+        `</div>`
+      );
+    }).join("");
+  }
+
+  if (approvalsOpen) {
+    renderApprovalsPanel();
+  }
+}
+
+function renderApprovalsPanel() {
+  const sorted = sortedApprovals(approvalsData);
+  const filtered = apprFilter === "pending"
+    ? sorted.filter(a => normStatus(a.status) === "pending" || normStatus(a.status) === "running")
+    : sorted;
+
+  $("n-appr-total").textContent = filtered.length ? `(${filtered.length})` : "";
+
+  const sig = JSON.stringify(filtered.map(a => [a.id, a.status, a.wynik, a.result, selectedApprovalId, apprFilter]));
+  if (sig !== lastApprListSig) {
+    lastApprListSig = sig;
+    $("appr-list").innerHTML = filtered.map(a => {
+      const st = normStatus(a.status);
+      const akcja = a.akcja || a.action || "";
+      const sha = String(a.sha || a.commit_sha || "").slice(0, 7);
+      const sel = a.id === selectedApprovalId;
+      return (
+        `<div class="appr-item c-${esc(a.agent)} ${sel ? "selected" : ""}" onclick="openApproval(${Number(a.id)})">` +
+          `<div class="ai-top">` +
+            `<span class="ai-who">${esc(a.agent)}</span>` +
+            `<span>#${a.id} · ${ago(lastServerNow, a.ts)}</span>` +
+            `<span class="appr-st st-${st}">${esc(statusLabel(a.status))}</span>` +
+          `</div>` +
+          `<div class="ai-repo"><span>📦 ${esc(a.repo || "-")}</span></div>` +
+          `<div class="ai-act"><span>${esc(akcja)}</span>${sha ? `<span>· ${esc(sha)}</span>` : ""}</div>` +
+          (a.komentarz ? `<div class="ai-cmt">${esc(a.komentarz)}</div>` : "") +
+        `</div>`
+      );
+    }).join("") || `<p class="empty" style="padding:8px 4px">Brak zgłoszeń w tym filtrze.</p>`;
+  }
+
+  renderApprovalDetail();
+}
+
+function renderApprovalDetail() {
+  const box = $("appr-detail");
+  const card = approvalsData.find(a => a.id === selectedApprovalId);
+  if (!card) {
+    box.innerHTML = (
+      `<div class="appr-empty-detail">` +
+        `<h3>Brak wybranej karty</h3>` +
+        `<p>Gdy Claude lub Gemini wywoła <code>most_ask_approval</code>, pojawi się tu karta z podglądem repozytorium z <code>~/claude/github/wystawa/</code> oraz przyciskami akceptacji.</p>` +
+      `</div>`
+    );
+    return;
+  }
+
+  // Zachowaj fokus pola uwag jeśli użytkownik aktualnie w nim pisze
+  const activeInput = document.getElementById("appr-remarks-input");
+  const hadFocus = activeInput && document.activeElement === activeInput;
+  const selStart = hadFocus ? activeInput.selectionStart : null;
+  const selEnd = hadFocus ? activeInput.selectionEnd : null;
+
+  const st = normStatus(card.status);
+  const akcja = card.akcja || card.action || "";
+  const sha = String(card.sha || card.commit_sha || "");
+  const isCreatePublic = akcja === "gh_create_push";
+  const pvEntry = previewCache[card.id] || {loading: false, data: null, error: null};
+  const pv = pvEntry.data || {};
+
+  const isDirty = pv.dirty === true;
+  const isHeadBad = pv.head_ok === false;
+  const blockers = Array.isArray(pv.blockers) ? pv.blockers.filter(Boolean) : [];
+  const guardBlocked = pvEntry.loading || !!pvEntry.error || blockers.length > 0 || isDirty || isHeadBad;
+
+  let guardBanner = "";
+  if (pvEntry.loading && !pvEntry.data) {
+    guardBanner = `<div class="banner-guard wait">⏳ Czytam repozytorium bezpośrednio z dysku (<code>wystawa/${esc(card.repo)}</code>)…</div>`;
+  } else if (pvEntry.error) {
+    guardBanner = `<div class="banner-guard err">⛔ Błąd weryfikacji dysku: ${esc(pvEntry.error)}</div>`;
+  } else if (blockers.length > 0) {
+    const dirtyInfo = Array.isArray(pv.dirty_files) && pv.dirty_files.length
+      ? ` [${pv.dirty_files.slice(0, 5).join(", ")}]`
+      : "";
+    guardBanner = `<div class="banner-guard err">⛔ Akceptacja zablokowana: ${esc(blockers.join(" · ") + dirtyInfo)}</div>`;
+  } else if (isDirty) {
+    guardBanner = `<div class="banner-guard err">⛔ Niezacommitowane zmiany w <code>wystawa/${esc(card.repo)}</code> (<code>git status --porcelain</code> niepuste). Akceptacja zablokowana.</div>`;
+  } else if (isHeadBad) {
+    guardBanner = `<div class="banner-guard err">⛔ Niezgodny commit! Aktualny <code>HEAD</code> w <code>wystawa/${esc(card.repo)}</code> różni się od zgłoszonego SHA (<code>${esc(sha.slice(0, 10))}</code>). Akceptacja zablokowana.</div>`;
+  } else if (pvEntry.data) {
+    const extraMeta = [
+      pv.branch ? `gałąź: ${pv.branch}` : "",
+      pv.origin ? `origin: ${pv.origin}` : (akcja === "gh_create_push" ? "origin: brak (nowe repo)" : ""),
+      pv.target ? `cel: ${pv.target}` : "",
+    ].filter(Boolean).join(" · ");
+    guardBanner = `<div class="banner-guard ok">✓ Zweryfikowano na dysku: brak blokerów${extraMeta ? " · " + esc(extraMeta) : ""}</div>`;
+  }
+
+  const pubTitle = pv.cel || `UTWORZY PUBLICZNE REPO salmontts/${card.repo}`;
+  const publicBanner = isCreatePublic
+    ? `<div class="banner-public">⚠️ ${esc(pubTitle)} NA GITHUBIE I WYPCHNIE KOD (--public --push)</div>`
+    : "";
+
+  const outText = card.wynik ?? card.result ?? card.output ?? card.uwagi ?? "";
+  const fb = decisionFeedback.id === card.id && decisionFeedback.text
+    ? `<div class="decision-msg ${esc(decisionFeedback.kind)}">${esc(decisionFeedback.text)}</div>`
+    : "";
+
+  let decisionHtml = "";
+  if (st === "pending") {
+    const val = draftRemarks[card.id] ?? "";
+    const isConfirming = confirmApproveId === card.id;
+    decisionHtml = (
+      `<div class="decision-box">` +
+        `<div class="decision-row">` +
+          `<input id="appr-remarks-input" type="text" value="${esc(val)}" ` +
+            `oninput="onApprovalRemarkInput(${card.id}, this.value)" ` +
+            `placeholder="Uwagi dla agenta (wymagane przy odrzuceniu, opcjonalne przy akceptacji)…">` +
+          (!isConfirming
+            ? `<button class="btn-approve" onclick="clickApprove(${card.id})" ${guardBlocked || decisionBusy ? "disabled" : ""}>✅ Akceptuj</button>`
+            : `<button class="btn-approve confirming" onclick="clickApprove(${card.id})" ${guardBlocked || decisionBusy ? "disabled" : ""}>⚡ Potwierdź: ${esc(akcja)}</button>` +
+              `<button onclick="cancelConfirmApprove()">anuluj</button>`) +
+          `<button class="btn-reject" onclick="clickReject(${card.id})" ${decisionBusy ? "disabled" : ""}>❌ Odrzuć z uwagami</button>` +
+          `<button onclick="refreshPreview(${card.id})" title="Przeczytaj ponownie README, pliki i diff z dysku">⟳ odśwież</button>` +
+        `</div>` +
+        fb +
+      `</div>`
+    );
+  } else {
+    decisionHtml = (
+      `<div class="decision-box">` +
+        `<div class="decision-row">` +
+          `<span style="font:11.5px var(--mono);color:var(--dim)">Status karty: <strong>${esc(statusLabel(card.status))}</strong></span>` +
+          `<button style="margin-left:auto" onclick="refreshPreview(${card.id})">⟳ odśwież podgląd z dysku</button>` +
+        `</div>` +
+        (outText ? `<div class="result-box">${linkifyEscaped(esc(outText))}</div>` : "") +
+        fb +
+      `</div>`
+    );
+  }
+
+  const filesCount = Array.isArray(pv.files) ? pv.files.length : 0;
+  let paneContent = "";
+  if (pvEntry.loading && !pvEntry.data) {
+    paneContent = `<p class="empty">Ładuję podgląd z dysku…</p>`;
+  } else if (activePreviewTab === "readme") {
+    paneContent = readmeRawMode
+      ? `<pre class="readme-raw">${esc(pv.readme || "(brak README.md)")}</pre>`
+      : renderReadmeMd(pv.readme);
+  } else if (activePreviewTab === "files") {
+    paneContent = renderFilesList(pv.files);
+  } else {
+    paneContent = renderDiffView(pv.diff, akcja);
+  }
+
+  const diffTabLabel = akcja === "publish_sync" ? "🔍 Skan publish.sh -n" : "± Git Diff";
+
+  box.innerHTML = (
+    `<div class="appr-detail-top c-${esc(card.agent)}">` +
+      `<div class="adt-row1">` +
+        `<span class="adt-title">📦 ${esc(card.repo || "-")}</span>` +
+        `<span class="adt-act-pill">${esc(actionLabel(akcja, card.repo))}</span>` +
+        (sha ? `<span class="adt-sha" onclick="copySha(${JSON.stringify(sha)})" title="Kliknij, aby skopiować pełny commit SHA">SHA: ${esc(sha.slice(0, 12))}</span>` : "") +
+        `<span class="appr-st st-${st}" style="margin-left:0">${esc(statusLabel(card.status))}</span>` +
+        `<span class="adt-meta">#${card.id} · zgłosił <strong style="color:var(--c)">${esc(card.agent)}</strong> · ${hhmm(card.ts)} (${ago(lastServerNow, card.ts)} temu)</span>` +
+      `</div>` +
+      publicBanner +
+      guardBanner +
+      (card.opis ? `<div class="adt-desc"><span class="lbl">Opis GitHub</span>${esc(card.opis)}</div>` : "") +
+      (card.komentarz ? `<div class="adt-comment">${renderMd(card.komentarz)}</div>` : "") +
+      decisionHtml +
+    `</div>` +
+    `<div class="preview-tabs">` +
+      `<button class="${activePreviewTab === "readme" ? "on" : ""}" onclick="setPreviewTab('readme')">📖 README.md</button>` +
+      `<button class="${activePreviewTab === "files" ? "on" : ""}" onclick="setPreviewTab('files')">🗂 Pliki ${filesCount ? `(${filesCount})` : ""}</button>` +
+      `<button class="${activePreviewTab === "diff" ? "on" : ""}" onclick="setPreviewTab('diff')">${diffTabLabel}</button>` +
+      `<div class="tab-right">` +
+        (activePreviewTab === "readme"
+          ? `<button onclick="toggleReadmeRaw()">${readmeRawMode ? "pokaż render" : "pokaż surowy MD"}</button>`
+          : "") +
+        `<span>~/claude/github/wystawa/${esc(card.repo || "")}</span>` +
+      `</div>` +
+    `</div>` +
+    `<div class="preview-pane">${paneContent}</div>`
+  );
+
+  if (hadFocus) {
+    const restored = document.getElementById("appr-remarks-input");
+    if (restored) {
+      restored.focus();
+      try { restored.setSelectionRange(selStart, selEnd); } catch {}
+    }
+  }
+}
+
+// ---------------- Główny render stanu ----------------
 function render(d) {
+  lastServerNow = d.now || (Date.now() / 1000);
   if ("vault" in d) {
     if (d.vault) { $("btn-vault").href = d.vault; $("btn-vault").style.display = ""; }
     else { $("btn-vault").style.display = "none"; }
@@ -426,6 +1418,7 @@ function render(d) {
     model_claude: settings.model_claude || "",
     model_gemini: settings.model_gemini || "",
   };
+  const runningWorkers = new Set(Array.isArray(d.workers) ? d.workers : []);
 
   for (const a of ["claude", "gemini"]) {
     const x = (d.agents && d.agents[a]) || {};
@@ -434,6 +1427,7 @@ function render(d) {
     const u = $("u-" + a);
     u.hidden = !x.unread;
     u.textContent = x.unread + " nowe";
+    $("w-" + a).hidden = !runningWorkers.has(a);
     const p = $("p-" + a);
     const mdl = currentSettings["model_" + a];
     p.hidden = !mdl;
@@ -447,6 +1441,13 @@ function render(d) {
   if (document.activeElement !== $("mdl-gemini") && $("mdl-gemini").value !== currentSettings.model_gemini) {
     ensureSelectOption($("mdl-gemini"), currentSettings.model_gemini);
     $("mdl-gemini").value = currentSettings.model_gemini;
+  }
+
+  // Akceptacje publikacji
+  approvalsData = Array.isArray(d.approvals) ? d.approvals : [];
+  renderApprovalsWidgets(lastServerNow);
+  if (approvalsOpen && selectedApprovalId != null) {
+    ensurePreviewLoaded(selectedApprovalId, false);
   }
 
   // Rozmowa (thread)
@@ -619,6 +1620,26 @@ async function saveModels() {
   $("settings-hint").textContent = "zapisano modele ✓";
 }
 
+$("btn-approvals").onclick = () => toggleApprovalsView();
+$("btn-back-chat").onclick = () => toggleApprovalsView(false);
+
+document.querySelectorAll(".appr-list-filter button").forEach(b => b.onclick = () => {
+  apprFilter = b.dataset.af;
+  document.querySelectorAll(".appr-list-filter button").forEach(x => x.classList.toggle("on", x === b));
+  lastApprListSig = "";
+  renderApprovalsPanel();
+});
+
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && approvalsOpen && document.activeElement !== $("msg")) {
+    if (confirmApproveId != null) {
+      cancelConfirmApprove();
+    } else {
+      toggleApprovalsView(false);
+    }
+  }
+});
+
 $("btn-settings").onclick = () => {
   const bar = $("settings-bar");
   bar.hidden = !bar.hidden;
@@ -671,7 +1692,7 @@ async function send() {
   $("reply-bar").hidden = true;
   lastThreadSig = "";
   await post("/api/send", payload);
-  scrollToBottom();
+  if (!approvalsOpen) scrollToBottom();
 }
 
 $("send").onclick = send;

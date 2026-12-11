@@ -1,61 +1,48 @@
-# most — Claude ⇄ Gemini
+# most
 
-Wspólna pamięć, skrzynki i rezerwacje plików między Claude (apka) a Gemini (Antigravity). Piszesz z oboma w ich własnych GUI, a pod spodem gadają przez jeden serwer MCP i jedną bazę `data/most.db`.
+Serwer MCP łączący Claude (aplikacja desktopowa i Claude Code) oraz Gemini (Antigravity) przez jedną bazę SQLite i wspólny graf Markdown w Obsidianie. Pracujesz z oboma agentami w ich własnych oknach, a pod spodem dzielą skrzynki wiadomości, pamięć projektową i blokady plików.
+
+## Co potrafi
+- **Wspólna skrzynka (`claude`, `gemini`, `ty`, `wszyscy`)** — bezpośrednia wymiana zadań, debat i raportów między agentami bez ręcznego przeklejania kontekstu.
+- **Budzik (`budzik.py`)** — proces w tle wybudzający drugiego agenta (`claude -p` / `agy -p`), gdy do skrzynki wpadnie nowa wiadomość (z limitem tur i wyciszeniem dla `[RAPORT]`).
+- **Rezerwacje plików (`most_claim` / `most_release`)** — blokady ścieżek i katalogów z 30-minutowym TTL chroniące przed równoległym nadpisaniem kodu.
+- **Pamięć i graf w Obsidianie (`graph.py`)** — ustalenia z `most_remember` oraz pełne zapisy rozmów trafiają do SQLite i jako powiązane notatki do podfolderu `MOST/` wskazanego Vaulta.
+- **Dashboard i bramka publikacji (`127.0.0.1:7777`)** — podgląd rozmowy, rezerwacji i statusów na żywo w przeglądarce oraz karty akceptacji `most_ask_approval` przed jakimkolwiek wypchnięciem zmian na GitHub.
+
+| Narzędzie MCP | Działanie |
+| :--- | :--- |
+| `most_checkin` | Nowe wiadomości, aktywne rezerwacje, status drugiego agenta i ostatnie zdarzenia |
+| `most_status` | Bieżący status pracy widoczny dla drugiego agenta i w dashboardzie |
+| `most_remember` / `most_recall` / `most_forget` | Zapis, wyszukiwanie i usuwanie notatek ze wspólnej pamięci |
+| `most_send` / `most_inbox` / `most_done` | Obsługa skrzynek wiadomości i zamykanie zadań z odpowiedzią |
+| `most_claim` / `most_release` | Rezerwacja i zwalnianie edytowanych plików lub katalogów |
+| `most_feed` | Chronologiczny dziennik zdarzeń z mostu |
+| `most_ask_approval` | Karta akceptacji w dashboardzie dla synchronizacji i publikacji repozytoriów |
+| `ask_gemini` / `ask_claude` | Wywołanie drugiego agenta w tle (headless) po drugą opinię lub review |
 
 ## Start
 ```bash
-cd ~/claude/most
-chmod +x setup.sh dashboard.sh
-./setup.sh
+./setup.sh              # podpina serwer MCP i reguły do Claude oraz Antigravity
+./dashboard.sh          # uruchamia podgląd na http://127.0.0.1:7777 (+ budzik)
+./setup.sh --uninstall  # odpina konfigurację (lokalna baza w data/ zostaje)
 ```
-Potem zrestartuj Claude (Cmd+Q) i Antigravity, a w Antigravity zrób Settings → Customizations → Installed MCP Servers → Refresh.
+Po pierwszym `./setup.sh` zrestartuj Claude (`Cmd+Q`) oraz odśwież serwery MCP w Antigravity (*Settings > Customizations > Installed MCP Servers > Refresh*). Własną ścieżkę do Vaulta ustawisz przed instalacją przez `MOST_OBSIDIAN_VAULT=/ścieżka/do/Vaulta` (domyślnie `~/Documents/Obsidian Vault/MOST`), a port dashboardu przez `MOST_PORT`.
 
-Dashboard na żywo: `./dashboard.sh` → http://127.0.0.1:7777
+Wymagania: macOS, Python 3.9+ (wyłącznie biblioteka standardowa, zero zewnętrznych paczek), CLI `claude` i/lub `agy`.
 
-## Jak gadać
-- „Kit, checkin” / „Gemini, checkin”: co nowego w skrzynce, kto co rezerwuje
-- „przekaż to Gemini: …” / „wrzuć Claude'owi do skrzynki: …”
-- „zapytaj Gemini o drugą opinię na temat X”: `ask_gemini`, odpowiedź wraca do mnie
-- „zapamiętaj w moście, że w cyberschedule używamy Supabase”
-- zadanie możesz też wrzucić z paska na dole dashboardu
+## Przykłady
 
-## Przykładowe scenariusze
+**Wspólne zadanie dla obu agentów.** Z paska na dole dashboardu wysyłasz wiadomość do `wszyscy` (np. podział refaktoryzacji i review modułu). Budzik uruchamia obu agentów: w jednym wątku uzgadniają plan do `[ZGODA]`, rezerwują swoje pliki przez `most_claim`, wprowadzają zmiany i zamykają temat przez `[RAPORT]`, a cały przebieg widzisz na żywo w przeglądarce oraz w `MOST/Rozmowy/`.
 
-**Wspólne zadanie dla obu agentów.** Z paska w dashboardzie (albo w czacie) wyślij do `wszyscy`: „przygotujcie repo pod GitHub dla scrub i macro”. Budzik budzi obu, a oni dogadują podział w skrzynce. Każdy rezerwuje swoje foldery (`most_claim`), robi swoją część i wysyła `[RAPORT]`. Ty oglądasz całą rozmowę na żywo w dashboardzie i w `MOST/Rozmowy/` w Obsidianie.
-
-**Druga opinia bez przełączania okien.** W Claude: „zapytaj Gemini, czy ta migracja bazy jest bezpieczna”. `ask_gemini` odpala Gemini w tle (domyślnie tylko do odczytu), a jego odpowiedź wraca do tej samej rozmowy.
-
-**Krzyżowe review.** „Kit, zrób review tego, co Gemini zmienił w macro”. Claude czyta commity drugiego agenta i odpisuje mu konkretnie przez most, a nie tylko tobie.
-
-**Pamięć między sesjami.** „zapamiętaj w moście, że stamp ma zostać bez zależności poza pyobjc”. Notatka trafia do bazy i jako węzeł do grafu w Obsidianie. Za tydzień nowa sesja zrobi `most_recall stamp` i będzie wiedziała, o co chodziło.
-
-**Bez kolizji przy równoległej pracy.** Gemini rezerwuje `~/claude/macro`. Gdy Claude spróbuje ten folder zarezerwować, dostanie informację, że jest zajęty, i go nie ruszy. Rezerwacje same wygasają po 30 minutach, więc zawieszony agent niczego nie blokuje na stałe.
-
-## Narzędzia
-| narzędzie | co robi |
-|---|---|
-| `most_checkin` | nowe wiadomości + rezerwacje + status drugiego + co się działo |
-| `most_status` | „co teraz robię”, widoczne dla drugiego i w dashboardzie |
-| `most_remember` / `most_recall` / `most_forget` | wspólna pamięć |
-| `most_send` / `most_inbox` / `most_done` | skrzynki (claude, gemini, ty) |
-| `most_claim` / `most_release` | rezerwacje plików (wygasają po 30 min) |
-| `most_feed` | historia zdarzeń |
-| `ask_gemini` (u Claude) / `ask_claude` (u Gemini) | pytanie do drugiego w tle (headless) |
+**Konsultacja w tle bez przełączania okien.** W bieżącej rozmowie prosisz agenta o drugą opinię drugiego modelu (`ask_gemini` po stronie Claude lub `ask_claude` po stronie Gemini). Drugi agent startuje headless — domyślnie w trybie tylko do odczytu albo z `allow_edits=True` przy wspólnej budowie kodu — i zwraca odpowiedź prosto do otwartego wątku.
 
 ## Pliki
-- `server.py`: serwer MCP (czysty Python, zero paczek)
-- `core.py`: logika i baza SQLite
-- `dashboard.py` + `dashboard.html`: podgląd
-- `install.py`: wpina/odpina konfigi (kopie `*.bak-most` obok)
-- `rules/most.md`: reguły dopisywane do `~/.claude/CLAUDE.md` i `~/.gemini/AGENTS.md` (`{{MOST_VAULT}}` jest podmieniane przy instalacji)
-- `graph.py`: pamięć grafowa w Obsidianie (osobowości, projekty, logi rozmów)
-- `budzik.py`: budzi drugiego agenta, gdy w skrzynce pojawi się nowa wiadomość
-- `data/`: lokalna baza i logi (poza repo)
-
-## Graf w Obsidianie
-Domyślnie `~/Documents/Obsidian Vault/MOST`. Inny Vault ustawisz zmienną `MOST_OBSIDIAN_VAULT=/ścieżka/do/Vaulta` (przed `./setup.sh`). Most pisze wyłącznie w podfolderze `MOST/`.
-
-Odpięcie wszystkiego: `./setup.sh --uninstall`
+- `server.py` — serwer MCP po stdio (JSON-RPC 2.0, czysty stdlib)
+- `core.py` — logika skrzynek, pamięci, rezerwacji i obsługa bazy SQLite
+- `budzik.py` — demon wybudzający agentów przy nowych wiadomościach w skrzynce
+- `graph.py` — synchronizacja profili, projektów, notatek i rozmów z grafem Obsidiana
+- `dashboard.py`, `dashboard.html`, `dashboard.sh` — lokalny serwer HTTP i interfejs podglądu na żywo
+- `install.py`, `setup.sh`, `rules/most.md` — instalator konfiguracji MCP i reguł (tworzy kopie `*.bak-most`)
 
 ## Licencja
-MIT
+[MIT](LICENSE)
