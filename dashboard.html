@@ -458,6 +458,61 @@
   .c-ty { --c: var(--ty); }
   .c-wszyscy { --c: var(--all); }
 
+  /* Szybka karta akceptacji: Enter = OK, tekst + Enter = poprawka */
+  .qa-overlay {
+    position: fixed; inset: 0; z-index: 50; display: grid; place-items: center;
+    background: rgba(5,5,6,.62); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    perspective: 1400px; animation: qa-fade .25s ease-out;
+  }
+  .qa-overlay[hidden] { display: none; }
+  @keyframes qa-fade { from { opacity: 0; } }
+  .qa-card {
+    width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: hidden;
+    display: flex; flex-direction: column; gap: 14px; padding: 22px 24px 18px;
+    background: linear-gradient(180deg, var(--panel2), var(--panel)); border: 1px solid var(--line2);
+    border-top: 3px solid var(--c, var(--line2)); border-radius: 16px;
+    box-shadow: 0 30px 80px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.02) inset;
+    transform-style: preserve-3d; backface-visibility: hidden;
+  }
+  .qa-card.flip-in { animation: qa-in .55s cubic-bezier(.2,.9,.25,1.15) both; }
+  .qa-card.flip-out { animation: qa-out .32s cubic-bezier(.6,0,.8,.4) both; }
+  .qa-card.shake { animation: qa-shake .35s; }
+  @keyframes qa-in { from { transform: rotateY(-100deg) scale(.86); opacity: 0; } 60% { opacity: 1; } to { transform: none; opacity: 1; } }
+  @keyframes qa-out { to { transform: rotateY(100deg) scale(.86); opacity: 0; } }
+  @keyframes qa-shake { 20%,60% { transform: translateX(-7px); } 40%,80% { transform: translateX(7px); } }
+  .qa-head { display: flex; align-items: center; gap: 10px; font: 11px var(--mono); color: var(--dim); }
+  .qa-head .qa-who { color: var(--c); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+  .qa-head .qa-count { margin-left: auto; color: var(--faint); }
+  .qa-title { font: 34px/1.05 var(--serif); color: var(--ink); word-break: break-word; }
+  .qa-act { font: 12px var(--mono); color: var(--dim); margin-top: 4px; }
+  .qa-act b { color: var(--ink); font-weight: 500; }
+  .qa-public { font: 11.5px var(--mono); color: #ffe3a3; background: rgba(227,179,91,.12);
+    border: 1px solid rgba(227,179,91,.4); border-radius: 8px; padding: 7px 10px; }
+  .qa-cmt { font-size: 12.5px; color: #cfcbc4; max-height: 150px; overflow-y: auto;
+    border-left: 2px solid var(--line2); padding-left: 11px; }
+  .qa-guard { font: 11.5px var(--mono); border-radius: 8px; padding: 7px 10px; border: 1px solid var(--line2); color: var(--dim); }
+  .qa-guard.ok { color: var(--ok); border-color: rgba(127,191,143,.35); background: rgba(127,191,143,.07); }
+  .qa-guard.err { color: var(--err); border-color: rgba(224,108,117,.4); background: rgba(224,108,117,.08); }
+  .qa-input {
+    width: 100%; min-height: 46px; max-height: 160px; resize: none; background: var(--bg); color: var(--ink);
+    border: 1px solid var(--line2); border-radius: 10px; padding: 11px 13px; font: 13px/1.45 var(--sans); outline: none;
+  }
+  .qa-input:focus { border-color: var(--dim); }
+  .qa-go {
+    width: 100%; padding: 13px; border-radius: 10px; font: 600 14px var(--sans); cursor: pointer;
+    background: rgba(127,191,143,.16); color: var(--ok); border: 1px solid rgba(127,191,143,.55);
+    transition: background .15s, color .15s, border-color .15s;
+  }
+  .qa-go:hover { background: rgba(127,191,143,.26); color: #d6f5dd; }
+  .qa-go.fix { background: rgba(227,179,91,.16); color: #ffe3a3; border-color: rgba(227,179,91,.55); }
+  .qa-go.blocked { background: #19191d; color: var(--faint); border-color: var(--line2); cursor: not-allowed; }
+  .qa-go kbd { font: 11px var(--mono); border: 1px solid currentColor; border-radius: 4px; padding: 0 5px; margin-right: 6px; opacity: .8; }
+  .qa-foot { display: flex; gap: 14px; align-items: center; font: 10.5px var(--mono); color: var(--faint); flex-wrap: wrap; }
+  .qa-foot a { color: var(--dim); cursor: pointer; text-decoration: underline dotted; }
+  .qa-foot .qa-msg { margin-left: auto; color: var(--warn); }
+  .qa-foot .qa-msg.err { color: var(--err); }
+  .qa-foot .qa-msg.ok { color: var(--ok); }
+
   ::-webkit-scrollbar { width: 7px; height: 7px; }
   ::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 8px; }
 
@@ -591,6 +646,10 @@
   </div>
 </footer>
 
+<div class="qa-overlay" id="qa-overlay" hidden>
+  <div class="qa-card" id="qa-card"></div>
+</div>
+
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -601,10 +660,15 @@ const ago = (now, ts) => {
 };
 const hhmm = ts => new Date(ts * 1000).toLocaleTimeString("pl-PL", {hour: "2-digit", minute: "2-digit", second: "2-digit"});
 
+function setHTML(el, html) {
+  if (el && el._html !== html) { el.innerHTML = html; el._html = html; }
+}
+
 function getMostToken() {
   const m = document.querySelector('meta[name="most-token"]');
   const v = (m && m.getAttribute("content")) || "";
-  return (!v || v === "__MOST_TOKEN__") ? "" : v;
+  // placeholder sklejony z kawałków: dashboard.py podmienia KAŻDE wystąpienie pełnego napisu w HTML
+  return (!v || v === "__MOST_" + "TOKEN__") ? "" : v;
 }
 
 let to = "wszyscy";
@@ -630,6 +694,8 @@ let decisionBusy = false;
 let decisionFeedback = {id: null, text: "", kind: ""};
 let draftRemarks = {};       // id -> string
 let lastApprListSig = "";
+let lastDetailHtml = "";
+let lastDetailId = null;
 let lastServerNow = Date.now() / 1000;
 
 function normStatus(st) {
@@ -1040,6 +1106,7 @@ async function ensurePreviewLoaded(id, force = false) {
     previewCache[id] = {loading: false, data: null, error: "Nie udało się pobrać podglądu z /api/approvals/" + id + "/preview", key: cacheKey};
   }
   if (approvalsOpen && selectedApprovalId === id) renderApprovalDetail();
+  if (qaId === id) qaPaintDynamic();
 }
 
 window.refreshPreview = function(id) {
@@ -1048,6 +1115,7 @@ window.refreshPreview = function(id) {
 
 window.setPreviewTab = function(tab) {
   activePreviewTab = tab;
+  lastDetailId = null;   // inna zakładka = scroll od góry
   renderApprovalDetail();
 };
 
@@ -1198,7 +1266,7 @@ function renderApprovalsWidgets(now) {
   } else {
     sideSec.hidden = false;
     $("n-side-approvals").textContent = pendingCount ? `(${pendingCount} oczekuje / ${sorted.length})` : `(${sorted.length})`;
-    $("side-approvals").innerHTML = sorted.slice(0, 6).map(a => {
+    setHTML($("side-approvals"), sorted.slice(0, 6).map(a => {
       const st = normStatus(a.status);
       const akcja = a.akcja || a.action || "";
       const sha = String(a.sha || a.commit_sha || "").slice(0, 7);
@@ -1213,7 +1281,7 @@ function renderApprovalsWidgets(now) {
           `<div style="font:10.5px var(--mono);color:var(--dim);margin-top:2px">${esc(actionLabel(akcja, a.repo))}</div>` +
         `</div>`
       );
-    }).join("");
+    }).join(""));
   }
 
   if (approvalsOpen) {
@@ -1259,6 +1327,7 @@ function renderApprovalDetail() {
   const box = $("appr-detail");
   const card = approvalsData.find(a => a.id === selectedApprovalId);
   if (!card) {
+    lastDetailHtml = ""; lastDetailId = null;
     box.innerHTML = (
       `<div class="appr-empty-detail">` +
         `<h3>Brak wybranej karty</h3>` +
@@ -1368,14 +1437,14 @@ function renderApprovalDetail() {
 
   const diffTabLabel = akcja === "publish_sync" ? "🔍 Skan publish.sh -n" : "± Git Diff";
 
-  box.innerHTML = (
+  const html = (
     `<div class="appr-detail-top c-${esc(card.agent)}">` +
       `<div class="adt-row1">` +
         `<span class="adt-title">📦 ${esc(card.repo || "-")}</span>` +
         `<span class="adt-act-pill">${esc(actionLabel(akcja, card.repo))}</span>` +
         (sha ? `<span class="adt-sha" onclick="copySha(${JSON.stringify(sha)})" title="Kliknij, aby skopiować pełny commit SHA">SHA: ${esc(sha.slice(0, 12))}</span>` : "") +
         `<span class="appr-st st-${st}" style="margin-left:0">${esc(statusLabel(card.status))}</span>` +
-        `<span class="adt-meta">#${card.id} · zgłosił <strong style="color:var(--c)">${esc(card.agent)}</strong> · ${hhmm(card.ts)} (${ago(lastServerNow, card.ts)} temu)</span>` +
+        `<span class="adt-meta">#${card.id} · zgłosił <strong style="color:var(--c)">${esc(card.agent)}</strong> · ${hhmm(card.ts)}</span>` +
       `</div>` +
       publicBanner +
       guardBanner +
@@ -1397,6 +1466,21 @@ function renderApprovalDetail() {
     `<div class="preview-pane">${paneContent}</div>`
   );
 
+  // Tick co 1,5 s nie może przerysowywać panelu (to cofało scroll na górę):
+  // podmieniamy DOM tylko gdy HTML naprawdę się zmienił, a scroll zachowujemy dla tej samej karty.
+  if (html === lastDetailHtml && lastDetailId === card.id) return;
+  const sameCard = lastDetailId === card.id;
+  const keepScroll = sameCard
+    ? [".preview-pane", ".result-box"].map(sel => { const el = box.querySelector(sel); return [sel, el ? el.scrollTop : 0]; })
+    : [];
+  box.innerHTML = html;
+  lastDetailHtml = html;
+  lastDetailId = card.id;
+  for (const [sel, top] of keepScroll) {
+    const el = box.querySelector(sel);
+    if (el && top) el.scrollTop = top;
+  }
+
   if (hadFocus) {
     const restored = document.getElementById("appr-remarks-input");
     if (restored) {
@@ -1405,6 +1489,178 @@ function renderApprovalDetail() {
     }
   }
 }
+
+// ---------------- Szybka karta akceptacji ----------------
+// Wyskakuje sama, gdy coś czeka. Enter = akceptuj; wpisany tekst + Enter = poprawka do agenta
+// (odrzucenie z uwagami, budzi go); Shift+Enter = nowa linia; Esc = później.
+let qaId = null;
+let qaBusy = false;
+let qaMsg = {text: "", kind: ""};
+const qaSnoozed = new Set();
+
+function qaQueue() {
+  return approvalsData
+    .filter(a => normStatus(a.status) === "pending" && !qaSnoozed.has(a.id))
+    .sort((a, b) => a.id - b.id);
+}
+
+function qaGuard(id) {
+  const pv = previewCache[id];
+  if (!pv || (pv.loading && !pv.data)) return {state: "wait", text: "⏳ sprawdzam repo na dysku…"};
+  if (pv.error) return {state: "err", text: "⛔ " + pv.error};
+  const d = pv.data || {};
+  const bl = (Array.isArray(d.blockers) ? d.blockers.filter(Boolean) : []);
+  if (d.dirty === true && !bl.length) bl.push("brudne drzewo");
+  if (d.head_ok === false && !bl.length) bl.push("HEAD ≠ zgłoszony commit");
+  if (bl.length) return {state: "err", text: "⛔ zablokowane: " + bl.join(" · ")};
+  const files = Array.isArray(d.files) ? d.files.length : 0;
+  return {state: "ok", text: "✓ sprawdzone na dysku, brak blokerów" + (files ? ` · ${files} plików` : "")};
+}
+
+function qaPaintDynamic() {
+  // Odświeża tylko guard, przycisk i komunikat — pole tekstowe zostaje nietknięte.
+  const card = $("qa-card");
+  if (qaId == null || !card.firstChild) return;
+  const g = qaGuard(qaId);
+  const ge = card.querySelector(".qa-guard");
+  ge.className = "qa-guard " + g.state;
+  ge.textContent = g.text;
+  const txt = card.querySelector(".qa-input").value.trim();
+  const a = approvalsData.find(x => x.id === qaId) || {};
+  const btn = card.querySelector(".qa-go");
+  if (txt) {
+    btn.className = "qa-go fix";
+    btn.innerHTML = `<kbd>⏎</kbd>Wyślij poprawkę do ${esc(a.agent || "agenta")}`;
+  } else if (g.state !== "ok") {
+    btn.className = "qa-go blocked";
+    btn.innerHTML = g.state === "wait" ? "⏳ sprawdzam…" : "⛔ nie da się zaakceptować — wpisz poprawkę";
+  } else {
+    btn.className = "qa-go";
+    btn.innerHTML = `<kbd>⏎</kbd>Akceptuj`;
+  }
+  btn.disabled = qaBusy;
+  const m = card.querySelector(".qa-msg");
+  m.className = "qa-msg " + (qaMsg.kind || "");
+  m.textContent = qaMsg.text;
+  const left = qaQueue().length;
+  card.querySelector(".qa-count").textContent = left > 1 ? `${left} czeka` : "ostatni";
+}
+
+function qaBuild(a) {
+  const akcja = a.akcja || a.action || "";
+  const sha = String(a.sha || a.commit_sha || "");
+  const card = $("qa-card");
+  card.className = "qa-card c-" + (a.agent || "");
+  card.innerHTML = (
+    `<div class="qa-head"><span class="qa-who">${esc(a.agent || "?")}</span><span>#${a.id} · ${hhmm(a.ts)}</span><span class="qa-count"></span></div>` +
+    `<div><div class="qa-title">${esc(a.repo || "-")}</div>` +
+      `<div class="qa-act"><b>${esc(actionLabel(akcja, a.repo))}</b>${sha ? " · " + esc(sha.slice(0, 8)) : ""}</div></div>` +
+    (akcja === "gh_create_push" ? `<div class="qa-public">⚠ utworzy PUBLICZNE repo na GitHubie i wypchnie kod</div>` : "") +
+    (a.komentarz ? `<div class="qa-cmt">${renderMd(a.komentarz)}</div>` : "") +
+    `<div class="qa-guard"></div>` +
+    `<textarea class="qa-input" rows="1" placeholder="Enter = akceptuj · albo wpisz, co poprawić, i Enter"></textarea>` +
+    `<button class="qa-go"></button>` +
+    `<div class="qa-foot"><span>⇧⏎ nowa linia · Esc później</span>` +
+      `<a onclick="qaDetails()">pełny podgląd ↗</a><span class="qa-msg"></span></div>`
+  );
+  const inp = card.querySelector(".qa-input");
+  inp.addEventListener("input", () => {
+    inp.style.height = "auto";
+    inp.style.height = Math.min(160, inp.scrollHeight) + "px";
+    qaPaintDynamic();
+  });
+  inp.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); qaSubmit(); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); qaSnooze(); }
+  });
+  card.querySelector(".qa-go").onclick = qaSubmit;
+  card.classList.remove("flip-in", "flip-out");
+  void card.offsetWidth;
+  card.classList.add("flip-in");
+  const chatInput = $("msg");
+  if (!(document.activeElement === chatInput && chatInput.value.trim())) inp.focus();
+}
+
+function updateQuickApproval() {
+  const ov = $("qa-overlay");
+  if (qaBusy) { qaPaintDynamic(); return; }
+  const queue = approvalsOpen ? [] : qaQueue();
+  if (!queue.length) {
+    ov.hidden = true;
+    qaId = null;
+    return;
+  }
+  const still = queue.find(a => a.id === qaId);
+  if (!still) {
+    qaId = queue[0].id;
+    qaMsg = {text: "", kind: ""};
+    ov.hidden = false;
+    qaBuild(queue[0]);
+    ensurePreviewLoaded(qaId, false);
+  }
+  ov.hidden = false;
+  qaPaintDynamic();
+}
+
+function qaShake() {
+  const c = $("qa-card");
+  c.classList.remove("flip-in", "shake");
+  void c.offsetWidth;
+  c.classList.add("shake");
+}
+
+async function qaSubmit() {
+  if (qaBusy || qaId == null) return;
+  const id = qaId;
+  const card = $("qa-card");
+  const uwagi = card.querySelector(".qa-input").value.trim();
+  const decision = uwagi ? "reject" : "ok";
+  if (decision === "ok" && qaGuard(id).state !== "ok") { qaShake(); return; }
+  if (!getMostToken()) {
+    qaMsg = {text: "brak tokenu — zrestartuj dashboard i odśwież (Cmd+R)", kind: "err"};
+    qaPaintDynamic(); qaShake(); return;
+  }
+  qaBusy = true;
+  qaMsg = {text: decision === "ok" ? "wysyłam…" : "wysyłam poprawkę…", kind: ""};
+  qaPaintDynamic();
+  let ok = false;
+  try {
+    const r = await post("/api/approve", {id, decision, uwagi});
+    let res = {};
+    try { res = await r.json(); } catch {}
+    ok = r.ok && res.ok !== false && !res.error;
+    qaMsg = ok ? {text: decision === "ok" ? "✓ zaakceptowane" : "✓ poprawka poszła", kind: "ok"}
+               : {text: res.error || `błąd HTTP ${r.status}`, kind: "err"};
+  } catch {
+    qaMsg = {text: "błąd połączenia", kind: "err"};
+  }
+  qaPaintDynamic();
+  if (!ok) { qaBusy = false; qaPaintDynamic(); qaShake(); return; }
+  // lokalnie zdejmij kartę, żeby nie wróciła zanim przyjdzie nowy stan
+  const a = approvalsData.find(x => x.id === id);
+  if (a) a.status = decision === "ok" ? "running" : "rejected";
+  setTimeout(() => {
+    card.classList.remove("flip-in", "shake");
+    void card.offsetWidth;
+    card.classList.add("flip-out");
+    setTimeout(() => { qaBusy = false; qaId = null; updateQuickApproval(); }, 320);
+  }, 380);
+}
+
+function qaSnooze() {
+  if (qaId != null) qaSnoozed.add(qaId);
+  qaId = null;
+  updateQuickApproval();
+}
+
+window.qaDetails = function() {
+  const id = qaId;
+  if (id == null) return;
+  qaSnoozed.add(id);
+  qaId = null;
+  $("qa-overlay").hidden = true;
+  openApproval(id);
+};
 
 // ---------------- Główny render stanu ----------------
 function render(d) {
@@ -1449,6 +1705,7 @@ function render(d) {
   if (approvalsOpen && selectedApprovalId != null) {
     ensurePreviewLoaded(selectedApprovalId, false);
   }
+  updateQuickApproval();
 
   // Rozmowa (thread)
   const allMsgs = normalizeThread(d);
