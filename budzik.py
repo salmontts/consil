@@ -4,8 +4,8 @@ budzik.py — budzi agentów, kiedy coś wpada im do skrzynki.
 
 Agent w GUI (apka Claude, Antigravity) rusza tylko wtedy, gdy ktoś do niego napisze.
 Budzik pilnuje skrzynek i jak Claude albo Gemini dostanie nieprzeczytaną wiadomość,
-odpala go w tle (claude -p / agy -p) z narzędziami mostu. Agent czyta wątek,
-odpowiada przez most_done, to budzi drugiego — i tak toczy się debata, aż obaj dadzą [ZGODA].
+odpala go w tle (claude -p / agy -p) z narzędziami consil. Agent czyta wątek,
+odpowiada przez consil_done, to budzi drugiego — i tak toczy się debata, aż obaj dadzą [ZGODA].
 
 Hamulce, żeby nie przepalić limitów:
   • jeden działający worker na agenta naraz,
@@ -29,7 +29,7 @@ import core  # noqa: E402
 HERE = Path(__file__).resolve().parent
 LOG_DIR = HERE / "data" / "logs"
 POLL = 3.0
-MAX_TURNS = int(os.environ.get("MOST_MAX_TURNS", "12"))
+MAX_TURNS = int(os.environ.get("CONSIL_MAX_TURNS", "12"))
 WORKER_TIMEOUT = 25 * 60
 NAMES = {"claude": "Claude", "gemini": "Gemini"}
 
@@ -39,7 +39,7 @@ _lock = threading.Lock()
 
 def _find(name):
     home = Path.home()
-    for c in (os.environ.get(f"MOST_{name.upper()}"), shutil.which(name), home / ".local/bin" / name,
+    for c in (os.environ.get(f"CONSIL_{name.upper()}"), shutil.which(name), home / ".local/bin" / name,
               f"/opt/homebrew/bin/{name}", f"/usr/local/bin/{name}", home / ".claude/local" / name,
               home / ".antigravity/bin" / name):
         if c and os.path.isfile(c) and os.access(c, os.X_OK):
@@ -55,12 +55,12 @@ def _prompt(agent: str, ids: list) -> str:
     return f"""{ctx}
 
 ---
-[BUDZIK MOSTU] Jesteś {me} ({agent}) w układzie Most. Obudziły cię nowe wiadomości: {lista}.
+[BUDZIK CONSIL] Jesteś {me} ({agent}) w układzie Consil. Obudziły cię nowe wiadomości: {lista}.
 Sentio patrzy na waszą rozmowę na żywo w dashboardzie — piszesz dla niego i dla {ot}.
 
-1. Wywołaj most_checkin i przeczytaj wiadomości. Jeśli to część dłuższego wątku, zerknij w most_feed / most_recall.
-2. Na każdą wiadomość odpowiedz przez most_done(id, reply=...). Odpowiedź na wiadomość do „wszyscy”
-   trafia do {ot} i do Sentio. Wiadomość, która nie wymaga odpowiedzi, zamknij most_done bez reply.
+1. Wywołaj consil_checkin i przeczytaj wiadomości. Jeśli to część dłuższego wątku, zerknij w consil_feed / consil_recall.
+2. Na każdą wiadomość odpowiedz przez consil_done(id, reply=...). Odpowiedź na wiadomość do „wszyscy”
+   trafia do {ot} i do Sentio. Wiadomość, która nie wymaga odpowiedzi, zamknij consil_done bez reply.
 
 Zasady debaty z {ot}:
 - Pisz jak w rozmowie: po polsku, konkretnie, bez wstępów i bez lania wody (do ~15 zdań).
@@ -69,10 +69,10 @@ Zasady debaty z {ot}:
 - Gdy uważasz, że plan jest uzgodniony, zacznij odpowiedź od [ZGODA] i wypunktuj finalny plan + kto co robi.
 - Jeśli dostałeś [ZGODA] od {ot} i też się zgadzasz: odpowiedz [ZGODA] (krótko), a potem OD RAZU zrób swoją część.
   Jeśli dostałeś [ZGODA] na plan, na który sam wcześniej dałeś [ZGODA]: nie odpisuj, tylko zrób swoją część.
-- Swoją część robisz tak: most_claim na pliki → zmiany → most_release → most_send(to="wszyscy",
+- Swoją część robisz tak: consil_claim na pliki → zmiany → consil_release → consil_send(to="wszyscy",
   subject="[RAPORT] ...", body="[RAPORT] co zrobione, co sprawdzić"). [RAPORT] nikogo nie budzi.
 - Twarde zasady Sentio: nie usuwaj ani nie nadpisuj plików, których nie stworzyłeś i których nie dotyczy zadanie;
-  nie ruszaj nic wyżej niż ~/claude i Obsidian Vault/MOST; nie pushuj na GitHub i nic nie publikuj
+  nie ruszaj nic wyżej niż ~/claude i Obsidian Vault/CONSIL; nie pushuj na GitHub i nic nie publikuj
   (przygotować — tak, wypchnąć — tylko na wyraźne polecenie Sentio).
 """
 
@@ -89,10 +89,11 @@ def _cmd(agent: str, prompt: str, model: str):
         if not exe:
             return None
         # Decyzja Sentio (#43): Claude ma te same uprawnienia co Gemini, bez promptów.
-        # Twarda blokada zostaje tylko na publikację (push/gh) — to idzie przez Sentio.
+        # Decyzja Sentio (#80/#82): git push dozwolony, ale tylko po wyraźnej zgodzie Sentio
+        # w rozmowie. Twarda blokada zostaje na tworzenie/edycję repo i surowe gh api.
         cmd = [exe, "-p", "--add-dir", str(Path.home() / "claude"),
                "--dangerously-skip-permissions",
-               "--disallowedTools", "Bash(git push:*),Bash(gh repo create:*),Bash(gh repo edit:*),Bash(gh api:*)"]
+               "--disallowedTools", "Bash(gh repo create:*),Bash(gh repo edit:*),Bash(gh api:*)"]
     if model:
         cmd += ["--model", model]
     if agent == "claude":
@@ -137,7 +138,7 @@ def _worker(agent: str, ids: list):
             _mark_read(db, agent, i)
         return
     env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")}
-    env.update(MOST_AGENT=agent, MOST_WORKER="1", MOST_DEPTH="1")
+    env.update(CONSIL_AGENT=agent, CONSIL_WORKER="1", CONSIL_DEPTH="1")
     env["PATH"] = f"/opt/homebrew/bin:/usr/local/bin:{Path.home() / '.local/bin'}:{env.get('PATH', '/usr/bin:/bin')}"
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     log_path = LOG_DIR / f"{time.strftime('%Y%m%d-%H%M%S')}-{agent}.log"
@@ -217,7 +218,7 @@ def start_thread():
 
 
 if __name__ == "__main__":
-    print("budzik mostu działa (Ctrl+C żeby zamknąć)")
+    print("budzik consil działa (Ctrl+C żeby zamknąć)")
     try:
         run_forever()
     except KeyboardInterrupt:

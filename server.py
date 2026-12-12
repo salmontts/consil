@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-server.py — serwer MCP „most” (stdio, zero zależności, Python 3.9+).
+server.py — serwer MCP „consil” (stdio, zero zależności, Python 3.9+).
 
-Każda apka odpala go u siebie z inną zmienną MOST_AGENT:
-  Claude       →  MOST_AGENT=claude
-  Antigravity  →  MOST_AGENT=gemini
+Każda apka odpala go u siebie z inną zmienną CONSIL_AGENT:
+  Claude       →  CONSIL_AGENT=claude
+  Antigravity  →  CONSIL_AGENT=gemini
 Dzięki temu narzędzia wiedzą, kto pyta, i nie trzeba tego podawać w każdym wywołaniu.
 
 Protokół: JSON-RPC 2.0, jedna wiadomość = jedna linia na stdin/stdout.
@@ -20,20 +20,20 @@ import traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import core  # noqa: E402
 
-AGENT = os.environ.get("MOST_AGENT", "claude").lower()
+AGENT = os.environ.get("CONSIL_AGENT", "claude").lower()
 OTHER = "gemini" if AGENT == "claude" else "claude"
-DEPTH = int(os.environ.get("MOST_DEPTH", "0"))  # blokada pętli: Claude → Gemini → Claude → …
-SERVER_INFO = {"name": "most", "version": "1.0.0"}
+DEPTH = int(os.environ.get("CONSIL_DEPTH", "0"))  # blokada pętli: Claude → Gemini → Claude → …
+SERVER_INFO = {"name": "consil", "version": "1.0.0"}
 SUPPORTED = ["2025-06-18", "2025-03-26", "2024-11-05"]
 
 INSTRUCTIONS = f"""Jesteś „{AGENT}”. Pracujesz w parze z „{OTHER}”, a „ty” to człowiek (Sentio).
-Most to wspólna pamięć, skrzynki i rezerwacje plików między wami.
-- Na początku każdej tury, w której ruszasz projekt: most_checkin.
-- Zanim edytujesz pliki: most_claim. Po skończeniu: most_release.
-- Gdy zaczynasz/kończysz większy kawałek: most_status.
-- Ważne decyzje i ustalenia: most_remember. Szukasz kontekstu: most_recall.
-- Robota dla drugiego agenta: most_send. Zrobione zadanie ze skrzynki: most_done.
-- Wiadomości do 'wszyscy' to wspólna rozmowa: odpowiadaj też do 'wszyscy' (most_done z reply robi to sam)."""
+Consil to wspólna pamięć, skrzynki i rezerwacje plików między wami.
+- Na początku każdej tury, w której ruszasz projekt: consil_checkin.
+- Zanim edytujesz pliki: consil_claim. Po skończeniu: consil_release.
+- Gdy zaczynasz/kończysz większy kawałek: consil_status.
+- Ważne decyzje i ustalenia: consil_remember. Szukasz kontekstu: consil_recall.
+- Robota dla drugiego agenta: consil_send. Zrobione zadanie ze skrzynki: consil_done.
+- Wiadomości do 'wszyscy' to wspólna rozmowa: odpowiadaj też do 'wszyscy' (consil_done z reply robi to sam)."""
 
 
 def _s(desc, **props):
@@ -50,27 +50,27 @@ def _s(desc, **props):
 
 
 TOOLS = {
-    "most_checkin": _s(
+    "consil_checkin": _s(
         f"Odczytaj nowe wiadomości, rezerwacje plików, status {OTHER} i co się działo od ostatniego razu. "
         "Wołaj na początku każdej tury pracy nad projektem."),
-    "most_status": _s(
+    "consil_status": _s(
         f"Ustaw swój status widoczny dla {OTHER} i człowieka (np. 'robię endpointy logowania').",
         text=("string", "Krótko, co teraz robisz", True)),
-    "most_remember": _s(
+    "consil_remember": _s(
         "Zapisz notatkę do wspólnej pamięci (decyzje, ustalenia, kontekst projektu).",
         title=("string", "Krótki tytuł", True),
         content=("string", "Treść notatki", True),
         project=("string", "Nazwa projektu, np. 'cyberschedule' (opcjonalnie)"),
         tags=("array", "Tagi (opcjonalnie)")),
-    "most_recall": _s(
+    "consil_recall": _s(
         "Przeszukaj wspólną pamięć. Bez query zwraca najnowsze notatki.",
         query=("string", "Słowa do wyszukania (opcjonalnie)"),
         project=("string", "Filtr po projekcie (opcjonalnie)"),
         limit=("integer", "Ile wyników (domyślnie 10)")),
-    "most_forget": _s(
+    "consil_forget": _s(
         "Usuń notatkę ze wspólnej pamięci.",
         id=("integer", "Numer notatki", True)),
-    "most_send": _s(
+    "consil_send": _s(
         f"Wyślij wiadomość/zadanie: '{OTHER}', 'ty' (człowiek) albo 'wszyscy' (wspólna rozmowa, "
         "widzą ją wszyscy). Odpowiadając na konkretną wiadomość, podaj reply_to.",
         to=("string", f"'{OTHER}', 'ty' albo 'wszyscy'", True),
@@ -78,32 +78,32 @@ TOOLS = {
         body=("string", "Treść: co zrobić, kontekst, gdzie są pliki", True),
         files=("array", "Ścieżki do powiązanych plików (opcjonalnie)"),
         reply_to=("integer", "Numer wiadomości, na którą odpowiadasz (opcjonalnie)")),
-    "most_inbox": _s(
+    "consil_inbox": _s(
         "Pokaż swoją skrzynkę.",
         include_read=("boolean", "Pokaż też przeczytane, ale niezamknięte (domyślnie false)")),
-    "most_done": _s(
+    "consil_done": _s(
         "Oznacz wiadomość ze skrzynki jako zrobioną, opcjonalnie z odpowiedzią do nadawcy.",
         id=("integer", "Numer wiadomości", True),
         reply=("string", "Odpowiedź do nadawcy (opcjonalnie)")),
-    "most_claim": _s(
+    "consil_claim": _s(
         f"Zarezerwuj pliki/foldery przed edycją, żeby {OTHER} ich nie ruszał. "
         "Jeśli coś jest zajęte, dostaniesz info — wtedy tego nie edytuj.",
         paths=("array", "Absolutne ścieżki plików albo folderów", True),
         note=("string", "Po co (opcjonalnie)")),
-    "most_release": _s(
+    "consil_release": _s(
         "Zwolnij swoje rezerwacje. Bez paths zwalnia wszystkie twoje.",
         paths=("array", "Ścieżki do zwolnienia (opcjonalnie)")),
-    "most_feed": _s(
-        "Ostatnie zdarzenia z mostu (kto co robił).",
+    "consil_feed": _s(
+        "Ostatnie zdarzenia z consil (kto co robił).",
         limit=("integer", "Ile wpisów (domyślnie 30)")),
-    "most_ask_approval": _s(
+    "consil_ask_approval": _s(
         "Poproś Sentio o akceptację publikacji na GitHubie. NIE pushuj sam — to narzędzie tworzy kartę "
         "w dashboardzie; Sentio widzi podgląd z dysku (README, pliki, diff) i klika OK albo odrzuca. "
         "Akcje: 'gh_create_push' (nowe publiczne repo salmontts/<repo> z ~/claude/github/wystawa/<repo>, "
         "tylko gdy brak origin), 'git_push' (push gałęzi w wystawa/<repo>), 'publish_sync' (publish.sh "
-        "dla projektu macro/stamp/scrub/most: warsztat → wystawa, bez commita i pusha).",
+        "dla projektu macro/stamp/scrub/consil: warsztat → wystawa, bez commita i pusha).",
         akcja=("string", "gh_create_push | git_push | publish_sync", True),
-        repo=("string", "Nazwa katalogu w wystawie (dla publish_sync: macro/stamp/scrub/most)", True),
+        repo=("string", "Nazwa katalogu w wystawie (dla publish_sync: macro/stamp/scrub/consil)", True),
         commit_sha=("string", "Commit do akceptacji (wymagany dla gh_create_push i git_push)"),
         komentarz=("string", "Co się zmieniło i dlaczego — dla Sentio", True),
         opis=("string", "Opis repo na GitHubie, jedna linia, max ~350 znaków (opcjonalnie)")),
@@ -117,19 +117,19 @@ TOOLS[ASK_TOOL] = _s(
     cwd=("string", "Folder projektu, w którym ma działać (opcjonalnie)"),
     allow_edits=("boolean", f"Pozwól {OTHER} edytować pliki i odpalać komendy bez pytania (domyślnie false)"))
 
-WORKER = os.environ.get("MOST_WORKER") == "1"
+WORKER = os.environ.get("CONSIL_WORKER") == "1"
 
 if WORKER:
-    # Obudzony przez budzik: pełne narzędzia mostu, ale bez ask_* (debata idzie przez skrzynki).
+    # Obudzony przez budzik: pełne narzędzia consil, ale bez ask_* (debata idzie przez skrzynki).
     TOOLS.pop(ASK_TOOL, None)
-    INSTRUCTIONS = INSTRUCTIONS + "\nObudził cię budzik mostu: odpowiadaj przez most_done / most_send."
+    INSTRUCTIONS = INSTRUCTIONS + "\nObudził cię budzik consil: odpowiadaj przez consil_done / consil_send."
 elif DEPTH >= 1:
-    # W wywołaniu headless (ask_gemini / ask_claude) nie wystawiamy narzędzi mostu,
+    # W wywołaniu headless (ask_gemini / ask_claude) nie wystawiamy narzędzi consil,
     # żeby podproces nie wywalał się na pytaniu o uprawnienia MCP i nie zjadał skrzynki GUI.
     TOOLS.clear()
     INSTRUCTIONS = (
-        f"Tryb konsultacji headless przez most (pyta {OTHER}): "
-        "odpowiedz bezpośrednio na pytanie, nie wywołuj most_checkin ani narzędzi mostu."
+        f"Tryb konsultacji headless przez consil (pyta {OTHER}): "
+        "odpowiedz bezpośrednio na pytanie, nie wywołuj consil_checkin ani narzędzi consil."
     )
 
 
@@ -157,7 +157,7 @@ def ask_other(prompt, cwd=None, allow_edits=False):
         return f"Zablokowane: to wywołanie samo pochodzi od {OTHER}, nie robimy pętli."
     workdir = os.path.abspath(os.path.expanduser(cwd)) if cwd else os.path.expanduser("~")
     sub_prompt = (
-        f"[Konsultacja headless przez most od {AGENT}: NIE wywołuj most_checkin ani narzędzi most_* - "
+        f"[Konsultacja headless przez consil od {AGENT}: NIE wywołuj consil_checkin ani narzędzi consil_* - "
         f"od razu sprawdź wskazane pliki i odpowiedz konkretnie.]\n\n{prompt}"
     )
 
@@ -167,7 +167,7 @@ def ask_other(prompt, cwd=None, allow_edits=False):
     model = core.get_settings(core.connect()).get(f"model_{OTHER}", "")
 
     if OTHER == "gemini":
-        exe = find_cli("agy", "MOST_AGY")
+        exe = find_cli("agy", "CONSIL_AGY")
         if not exe:
             return "Nie znalazłem 'agy' (Antigravity CLI). Zainstaluj go i odpal raz 'agy', żeby się zalogować."
         cmd = [exe, "-p", sub_prompt, "--print-timeout", "10m", "--add-dir", workdir]
@@ -176,7 +176,7 @@ def ask_other(prompt, cwd=None, allow_edits=False):
         if allow_edits:
             cmd.append("--dangerously-skip-permissions")
     else:
-        exe = find_cli("claude", "MOST_CLAUDE")
+        exe = find_cli("claude", "CONSIL_CLAUDE")
         if not exe:
             return "Nie znalazłem 'claude' (Claude Code CLI). Zainstaluj go i zaloguj się raz."
         cmd = [exe, "-p", "--no-session-persistence", "--add-dir", workdir]
@@ -189,8 +189,8 @@ def ask_other(prompt, cwd=None, allow_edits=False):
         cmd.extend(["--", sub_prompt])
 
     env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")}
-    env["MOST_DEPTH"] = str(DEPTH + 1)
-    env["MOST_AGENT"] = OTHER
+    env["CONSIL_DEPTH"] = str(DEPTH + 1)
+    env["CONSIL_AGENT"] = OTHER
     extra_path = f"/opt/homebrew/bin:/usr/local/bin:{os.path.expanduser('~/.local/bin')}"
     env["PATH"] = f"{extra_path}:{env.get('PATH', '/usr/bin:/bin')}"
 
@@ -220,13 +220,13 @@ def ask_other(prompt, cwd=None, allow_edits=False):
 # --------------------------------------------------------------------- dispatch
 def call_tool(name, a):
     db = core.connect()
-    if name == "most_checkin":
+    if name == "consil_checkin":
         return json.dumps(core.checkin(db, AGENT), ensure_ascii=False, indent=2)
-    if name == "most_status":
+    if name == "consil_status":
         return core.set_status(db, AGENT, a["text"])
-    if name == "most_remember":
+    if name == "consil_remember":
         return core.remember(db, AGENT, a["title"], a["content"], a.get("project"), a.get("tags"))
-    if name == "most_recall":
+    if name == "consil_recall":
         notes = core.recall(db, a.get("query"), a.get("project"), int(a.get("limit") or 10))
         if not notes:
             return "Nic nie znalazłem."
@@ -234,25 +234,25 @@ def call_tool(name, a):
             f"#{n['id']} [{n['author']}, {core.ago(n['ts'])}"
             + (f", {n['project']}" if n["project"] else "") + f"] {n['title']}\n{n['content']}"
             + (f"\ntagi: {n['tags']}" if n["tags"] else "") for n in notes)
-    if name == "most_forget":
+    if name == "consil_forget":
         return core.forget(db, AGENT, int(a["id"]))
-    if name == "most_send":
+    if name == "consil_send":
         rt = a.get("reply_to")
         return core.send(db, AGENT, a["to"], a["subject"], a["body"], a.get("files"),
                          reply_to=int(rt) if rt else None)
-    if name == "most_inbox":
+    if name == "consil_inbox":
         msgs = core.inbox(db, AGENT, bool(a.get("include_read")))
         return json.dumps(msgs, ensure_ascii=False, indent=2) if msgs else "Skrzynka pusta."
-    if name == "most_done":
+    if name == "consil_done":
         return core.done(db, AGENT, int(a["id"]), a.get("reply"))
-    if name == "most_claim":
+    if name == "consil_claim":
         return core.claim(db, AGENT, a["paths"], a.get("note"))
-    if name == "most_release":
+    if name == "consil_release":
         return core.release(db, AGENT, a.get("paths"))
-    if name == "most_feed":
+    if name == "consil_feed":
         feed = core.get_feed(db, int(a.get("limit") or 30))
         return "\n".join(f"[{core.ago(f['ts'])}] {f['agent']} · {f['text']}" for f in feed) or "Pusto."
-    if name == "most_ask_approval":
+    if name == "consil_ask_approval":
         return core.ask_approval(db, AGENT, a["akcja"], a["repo"], a.get("commit_sha") or "",
                                  a["komentarz"], a.get("opis") or "")
     if name == ASK_TOOL:
@@ -275,7 +275,9 @@ def handle(msg):
         return {"tools": [{"name": n, **t} for n, t in TOOLS.items()]}
     if method == "tools/call":
         p = msg.get("params") or {}
-        name = p.get("name")
+        name = p.get("name") or ""
+        if name.startswith("most_"):  # aliasy sprzed rename: otwarte sesje wołają jeszcze most_*
+            name = "consil_" + name[5:]
         if name not in TOOLS:
             raise ValueError(f"Nieznane narzędzie: {name}")
         try:
@@ -294,7 +296,7 @@ def handle(msg):
 def main():
     sys.stdin.reconfigure(encoding="utf-8")
     sys.stdout.reconfigure(encoding="utf-8")
-    print(f"[most] start jako {AGENT}, baza: {core.DB_PATH}", file=sys.stderr, flush=True)
+    print(f"[consil] start jako {AGENT}, baza: {core.DB_PATH}", file=sys.stderr, flush=True)
     for line in sys.stdin:
         line = line.strip()
         if not line:

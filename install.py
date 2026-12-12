@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 install.py — robi brudną robotę dla setup.sh (edycja plików JSON i reguł).
-Przed każdą zmianą pliku robi kopię *.bak-most.
+Przed każdą zmianą pliku robi kopię *.bak-consil.
 
   install.py install   --py P --agy A --claude C [--skip-claude-code]
   install.py uninstall
@@ -15,13 +15,22 @@ import shutil
 import time
 from pathlib import Path
 
+# Zgodność wstecz: stare zmienne MOST_* (sprzed rename na consil) działają dalej,
+# o ile nie ma nowszej CONSIL_* o tej samej nazwie.
+for _k, _v in list(os.environ.items()):
+    if _k.startswith("MOST_") and "CONSIL_" + _k[5:] not in os.environ:
+        os.environ["CONSIL_" + _k[5:]] = _v
+
 HOME = Path.home()
 HERE = Path(__file__).resolve().parent
 SERVER = str(HERE / "server.py")
 # ta sama ścieżka co w graph.py (bez importu graph, żeby instalator nie tworzył plików w Vaulcie)
-VAULT = Path(os.environ.get("MOST_OBSIDIAN_VAULT") or HOME / "Documents" / "Obsidian Vault") / "MOST"
-RULES = (HERE / "rules" / "most.md").read_text(encoding="utf-8").replace("{{MOST_VAULT}}", str(VAULT))
-START, END = "<!-- most:start -->", "<!-- most:end -->"
+VAULT = Path(os.environ.get("CONSIL_OBSIDIAN_VAULT") or HOME / "Documents" / "Obsidian Vault") / "CONSIL"
+RULES = (HERE / "rules" / "consil.md").read_text(encoding="utf-8").replace("{{CONSIL_VAULT}}", str(VAULT))
+START, END = "<!-- consil:start -->", "<!-- consil:end -->"
+# nazwy sprzed rename (most) — instalator je sprząta
+LEGACY_SERVER = "most"
+LEGACY_START, LEGACY_END = "<!-- most:start -->", "<!-- most:end -->"
 
 CLAUDE_CODE_JSON = HOME / ".claude.json"
 CLAUDE_DESKTOP_JSON = HOME / "Library/Application Support/Claude/claude_desktop_config.json"
@@ -36,7 +45,7 @@ def say(msg):
 
 def backup(p: Path):
     if p.exists():
-        b = p.with_name(p.name + ".bak-most")
+        b = p.with_name(p.name + ".bak-consil")
         shutil.copy2(p, b)
 
 
@@ -57,39 +66,42 @@ def set_server(p: Path, entry: dict | None, label: str):
     data = load_json(p)
     servers = data.setdefault("mcpServers", {})
     if entry is None:
-        if "most" not in servers:
+        if "consil" not in servers and LEGACY_SERVER not in servers:
             return
         backup(p)
-        del servers["most"]
+        servers.pop(LEGACY_SERVER, None)
+        servers.pop("consil", None)
         save_json(p, data)
-        say(f"usunięto most z: {label}")
+        say(f"usunięto consil z: {label}")
         return
     backup(p)
-    servers["most"] = entry
+    servers.pop(LEGACY_SERVER, None)  # stary wpis sprzed rename (most)
+    servers["consil"] = entry
     save_json(p, data)
-    say(f"podpięto most do: {label}  ({p})")
+    say(f"podpięto consil do: {label}  ({p})")
 
 
 def set_rules(p: Path, add: bool, label: str):
     text = p.read_text(encoding="utf-8") if p.exists() else ""
-    if START in text and END in text:
-        before, rest = text.split(START, 1)
-        after = rest.split(END, 1)[1]
-        text = before.rstrip("\n") + ("\n\n" if before.strip() else "") + after.lstrip("\n")
+    for s, e in ((LEGACY_START, LEGACY_END), (START, END)):  # najpierw stary blok most, potem consil
+        if s in text and e in text:
+            before, rest = text.split(s, 1)
+            after = rest.split(e, 1)[1]
+            text = before.rstrip("\n") + ("\n\n" if before.strip() else "") + after.lstrip("\n")
     if add:
         text = text.rstrip("\n") + ("\n\n" if text.strip() else "") + f"{START}\n{RULES.strip()}\n{END}\n"
     if p.exists():
         backup(p)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(text, encoding="utf-8")
-    say(("dopisano" if add else "usunięto") + f" reguły most: {label}  ({p})")
+    say(("dopisano" if add else "usunięto") + f" reguły consil: {label}  ({p})")
 
 
 def entry(py, agent, extra_env):
-    env = {"MOST_AGENT": agent}
+    env = {"CONSIL_AGENT": agent}
     env.update({k: v for k, v in extra_env.items() if v})
-    if os.environ.get("MOST_OBSIDIAN_VAULT"):  # niestandardowy Vault trafia też do serwera
-        env["MOST_OBSIDIAN_VAULT"] = os.environ["MOST_OBSIDIAN_VAULT"]
+    if os.environ.get("CONSIL_OBSIDIAN_VAULT"):  # niestandardowy Vault trafia też do serwera
+        env["CONSIL_OBSIDIAN_VAULT"] = os.environ["CONSIL_OBSIDIAN_VAULT"]
     return {"command": py, "args": [SERVER], "env": env}
 
 
@@ -104,8 +116,8 @@ def main():
     a = ap.parse_args()
     add = a.action == "install"
 
-    claude_e = entry(a.py, "claude", {"MOST_AGY": a.agy}) if add else None
-    gemini_e = entry(a.py, "gemini", {"MOST_CLAUDE": a.claude}) if add else None
+    claude_e = entry(a.py, "claude", {"CONSIL_AGY": a.agy}) if add else None
+    gemini_e = entry(a.py, "gemini", {"CONSIL_CLAUDE": a.claude}) if add else None
 
     # Claude Code (zakładka Code w apce + CLI) — format: {"type":"stdio", ...} na górnym poziomie
     if not a.skip_claude_code:

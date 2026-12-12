@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-dashboard.py — podgląd mostu na żywo: http://127.0.0.1:7777  (v2)
+dashboard.py — podgląd consil na żywo: http://127.0.0.1:7777  (v2)
 Rozmowa Claude ⇄ Gemini ⇄ ty (pełne wiadomości), skrzynka „wszyscy”,
 rezerwacje, pamięć, wybór modeli dla ask_gemini / ask_claude.
 """
@@ -21,9 +21,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import core  # noqa: E402
 import budzik  # noqa: E402
 
-PORT = int(os.environ.get("MOST_PORT", "7777"))
+PORT = int(os.environ.get("CONSIL_PORT", "7777"))
 HERE = Path(__file__).resolve().parent
-VAULT_DIR = Path(os.environ.get("MOST_VAULT", Path.home() / "Documents" / "Obsidian Vault" / "MOST"))
+VAULT_DIR = Path(os.environ.get("CONSIL_VAULT", Path.home() / "Documents" / "Obsidian Vault" / "CONSIL"))
 
 CLAUDE_MODELS = [
     {"id": "", "label": "domyślny"},
@@ -85,7 +85,7 @@ def vault_link():
 
 
 # ------------------------------------------------------------------- approvals
-# Token losowany przy starcie, wstrzykiwany w <meta name="most-token"> przy GET /.
+# Token losowany przy starcie, wstrzykiwany w <meta name="consil-token"> przy GET /.
 # Inna strona w przeglądarce go nie przeczyta (brak CORS), więc nie kliknie „OK” za Sentio.
 TOKEN = secrets.token_urlsafe(24)
 GITHUB_DIR = core.WYSTAWA.parent
@@ -212,7 +212,7 @@ def _report(a: dict, ok: bool, text: str):
     else:
         core.send(db, "ty", a["agent"], f"Błąd przy akceptacji {label}",
                   f"Sentio zaakceptował {label}, ale wykonanie się wysypało. Sprawdź i zgłoś poprawiony wniosek "
-                  f"(most_ask_approval), niczego nie pushuj sam.\n\n{text}")
+                  f"(consil_ask_approval), niczego nie pushuj sam.\n\n{text}")
 
 
 def _execute(aid: int):
@@ -273,7 +273,7 @@ def approve(data) -> tuple:
             label = f"#{aid} {a['akcja']} {a['repo']}"
             if uwagi:  # z uwagami = budzimy agenta, żeby poprawił
                 core.send(db, "ty", a["agent"], f"Odrzucone {label} — uwagi Sentio",
-                          f"Sentio odrzucił {label} z uwagami:\n{uwagi}\n\nPopraw i zgłoś nowy wniosek przez most_ask_approval.")
+                          f"Sentio odrzucił {label} z uwagami:\n{uwagi}\n\nPopraw i zgłoś nowy wniosek przez consil_ask_approval.")
             else:
                 core.send(db, "ty", "wszyscy", f"[RAPORT] odrzucone {label}", f"[RAPORT] Sentio odrzucił {label} (bez uwag).")
             return 200, {"ok": True, "status": "rejected"}
@@ -332,7 +332,7 @@ class H(BaseHTTPRequestHandler):
         path, _, query = self.path.partition("?")
         if path in ("/", "/index.html"):
             # czytane przy każdym wejściu — edycje dashboard.html widać po odświeżeniu, bez restartu
-            html = (HERE / "dashboard.html").read_text(encoding="utf-8").replace("__MOST_TOKEN__", TOKEN)
+            html = (HERE / "dashboard.html").read_text(encoding="utf-8").replace("__CONSIL_TOKEN__", TOKEN)
             return self._send(200, html, "text/html")
         m = re.fullmatch(r"/api/approvals/(\d+)/preview", path)
         if m:
@@ -345,7 +345,7 @@ class H(BaseHTTPRequestHandler):
         self._send(404, {"error": "not found"})
 
     def do_POST(self):
-        # tylko z tej samej strony — blokuje inne strony w przeglądarce przed pisaniem do mostu
+        # tylko z tej samej strony — blokuje inne strony w przeglądarce przed pisaniem do consil
         origin = self.headers.get("Origin", "")
         if origin and origin not in (f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"):
             return self._send(403, {"error": "origin"})
@@ -356,7 +356,7 @@ class H(BaseHTTPRequestHandler):
             return self._send(400, {"error": "json"})
         if self.path == "/api/approve":
             # publikacja: Origin OBOWIĄZKOWY (nie tylko „jeśli jest”) + token ze strony
-            if not origin or not secrets.compare_digest(self.headers.get("X-Most-Token", ""), TOKEN):
+            if not origin or not secrets.compare_digest(self.headers.get("X-Consil-Token", ""), TOKEN):
                 return self._send(403, {"ok": False, "error": "token/origin"})
             code, body = approve(data)
             return self._send(code, body)
@@ -385,7 +385,7 @@ class H(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
     budzik.start_thread()
-    print(f"most dashboard → http://127.0.0.1:{PORT}   (budzik włączony, Ctrl+C żeby zamknąć)")
+    print(f"consil dashboard → http://127.0.0.1:{PORT}   (budzik włączony, Ctrl+C żeby zamknąć)")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

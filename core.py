@@ -1,9 +1,9 @@
 """
-core.py — wspólny rdzeń mostu (SQLite).
+core.py — wspólny rdzeń consil (SQLite).
 
 Używają go: server.py (MCP dla Claude i Gemini) oraz dashboard.py (podgląd na żywo).
 Każdy agent odpala WŁASNY proces server.py, ale wszystkie piszą do jednej bazy
-data/most.db — dzięki temu pamięć, skrzynki i rezerwacje są wspólne.
+data/consil.db — dzięki temu pamięć, skrzynki i rezerwacje są wspólne.
 
 v2: skrzynka „wszyscy” (stan przeczytania/zamknięcia osobno per agent w inbox_state),
 wątki (reply_to), ustawienia (modele dla ask_*).
@@ -14,8 +14,16 @@ import sqlite3
 import time
 from pathlib import Path
 
+# Zgodność wstecz: stare zmienne MOST_* (sprzed rename na consil) działają dalej,
+# o ile nie ma nowszej CONSIL_* o tej samej nazwie.
+for _k, _v in list(os.environ.items()):
+    if _k.startswith("MOST_") and "CONSIL_" + _k[5:] not in os.environ:
+        os.environ["CONSIL_" + _k[5:]] = _v
+
 HERE = Path(__file__).resolve().parent
-DB_PATH = Path(os.environ.get("MOST_DB", HERE / "data" / "most.db"))
+# Stara instalacja (sprzed rename) ma bazę data/most.db: zostaje, jak jest. Świeży klon dostaje consil.db.
+_DB_NAME = "most.db" if (HERE / "data" / "most.db").exists() else "consil.db"
+DB_PATH = Path(os.environ.get("CONSIL_DB", HERE / "data" / _DB_NAME))
 
 PARTICIPANTS = ("claude", "gemini", "ty")
 RECIPIENTS = PARTICIPANTS + ("wszyscy",)
@@ -69,13 +77,13 @@ _migrated = False
 # ------------------------------------------------------------- graf (Obsidian)
 def graph_call(fn: str, *args, **kw):
     """Woła funkcję z graph.py (pamięć grafowa w Obsidianie, pisze ją Gemini).
-    Nigdy nie wywala mostu: brak pliku albo błąd w grafie = cicho pomijamy (log na stderr)."""
+    Nigdy nie wywala consil: brak pliku albo błąd w grafie = cicho pomijamy (log na stderr)."""
     try:
         import graph  # noqa: WPS433 — leniwy import, graph.py może jeszcze nie istnieć
         return getattr(graph, fn)(*args, **kw)
     except Exception as e:  # pragma: no cover
         import sys
-        print(f"[most] graph.{fn}: {e}", file=sys.stderr)
+        print(f"[consil] graph.{fn}: {e}", file=sys.stderr)
         return None
 
 
@@ -366,11 +374,11 @@ def get_claims(db) -> list:
 # ------------------------------------------------------------------- approvals
 # Agent prosi o publikację, Sentio klika w dashboardzie, wykonuje dashboard.py.
 # Podgląd i wykonanie zawsze z dysku (WYSTAWA/<repo>), nigdy z tekstu od agenta.
-WYSTAWA = Path(os.environ.get("MOST_WYSTAWA", Path.home() / "claude" / "github" / "wystawa"))
-WARSZTAT = Path(os.environ.get("MOST_WARSZTAT", Path.home() / "claude"))
+WYSTAWA = Path(os.environ.get("CONSIL_WYSTAWA", Path.home() / "claude" / "github" / "wystawa"))
+WARSZTAT = Path(os.environ.get("CONSIL_WARSZTAT", Path.home() / "claude"))
 GH_OWNER = "salmontts"
 APPROVAL_ACTIONS = ("gh_create_push", "git_push", "publish_sync")
-PUBLISH_PROJECTS = ("macro", "stamp", "scrub", "most")  # musi się zgadzać z cel_dla() w publish.sh
+PUBLISH_PROJECTS = ("macro", "stamp", "scrub", "consil")  # musi się zgadzać z cel_dla() w publish.sh
 APPROVAL_STATUSES = ("pending", "running", "done", "rejected", "error")
 
 

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="most-token" content="__MOST_TOKEN__">
-<title>most - claude ⇄ gemini</title>
+<meta name="consil-token" content="__CONSIL_TOKEN__">
+<title>consil - claude ⇄ gemini</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -526,12 +526,12 @@
 </head>
 <body>
 <header>
-  <h1>most</h1><span class="sub">claude ⇄ gemini</span>
+  <h1>consil</h1><span class="sub">claude ⇄ gemini</span>
   <div class="hdr-actions">
     <button id="btn-approvals" title="Podgląd wystawy GitHub i akceptacje publikacji">
       📦 wystawa / akceptacje <span class="appr-count idle" id="appr-hdr-count" hidden>0</span>
     </button>
-    <a class="btn-link" id="btn-vault" href="obsidian://open?vault=Obsidian%20Vault&file=MOST%2F00_Indeks" title="Otwórz graf pamięci i osobowości w Obsidianie">◈ graf w Obsidianie</a>
+    <a class="btn-link" id="btn-vault" href="obsidian://open?vault=Obsidian%20Vault&file=CONSIL%2F00_Indeks" title="Otwórz graf pamięci i osobowości w Obsidianie">◈ graf w Obsidianie</a>
     <button id="btn-settings" title="Wybór modeli dla wywołań headless i budzika">⚙ modele</button>
   </div>
   <span class="live" id="live"><i></i><span id="clock">łączę…</span></span>
@@ -577,7 +577,7 @@
   <section class="chat-col">
     <div class="pending-strip" id="pending-strip" hidden></div>
     <div class="chat-toolbar">
-      <h2>rozmowa na moście <span id="n-thread"></span></h2>
+      <h2>rozmowa na consil <span id="n-thread"></span></h2>
       <div class="filters">
         <button data-f="all" class="on">wszystkie</button>
         <button data-f="open">otwarte</button>
@@ -625,7 +625,7 @@
   <div class="appr-detail-col" id="appr-detail">
     <div class="appr-empty-detail">
       <h3>Brak wybranej karty</h3>
-      <p>Gdy Claude lub Gemini zgłosi publikację przez <code>most_ask_approval</code>, zobaczysz tutaj żywy podgląd <code>README.md</code>, listę plików i <code>git diff</code> czytane prosto z <code>~/claude/github/wystawa/</code>.</p>
+      <p>Gdy Claude lub Gemini zgłosi publikację przez <code>consil_ask_approval</code>, zobaczysz tutaj żywy podgląd <code>README.md</code>, listę plików i <code>git diff</code> czytane prosto z <code>~/claude/github/wystawa/</code>.</p>
     </div>
   </div>
 </section>
@@ -664,11 +664,11 @@ function setHTML(el, html) {
   if (el && el._html !== html) { el.innerHTML = html; el._html = html; }
 }
 
-function getMostToken() {
-  const m = document.querySelector('meta[name="most-token"]');
+function getConsilToken() {
+  const m = document.querySelector('meta[name="consil-token"]');
   const v = (m && m.getAttribute("content")) || "";
   // placeholder sklejony z kawałków: dashboard.py podmienia KAŻDE wystąpienie pełnego napisu w HTML
-  return (!v || v === "__MOST_" + "TOKEN__") ? "" : v;
+  return (!v || v === "__CONSIL_" + "TOKEN__") ? "" : v;
 }
 
 let to = "wszyscy";
@@ -974,8 +974,8 @@ function renderDiffView(diffText, akcja = "") {
 
 async function post(path, data, extraHeaders = {}) {
   const headers = {"Content-Type": "application/json", ...extraHeaders};
-  const tok = getMostToken();
-  if (tok) headers["X-Most-Token"] = tok;
+  const tok = getConsilToken();
+  if (tok) headers["X-Consil-Token"] = tok;
   const r = await fetch(path, {method: "POST", headers, body: JSON.stringify(data)});
   tick();
   return r;
@@ -1169,9 +1169,9 @@ async function submitDecision(id, decision) {
     if (inp) inp.focus();
     return;
   }
-  const tok = getMostToken();
+  const tok = getConsilToken();
   if (!tok) {
-    decisionFeedback = {id, text: "Brak tokenu X-Most-Token w HTML — zrestartuj dashboard.py i odśwież kartę (Cmd+R).", kind: "err"};
+    decisionFeedback = {id, text: "Brak tokenu X-Consil-Token w HTML — zrestartuj dashboard.py i odśwież kartę (Cmd+R).", kind: "err"};
     renderApprovalDetail();
     return;
   }
@@ -1232,7 +1232,7 @@ function renderApprovalsWidgets(now) {
     badge.classList.toggle("idle", pendingCount === 0);
     btn.classList.toggle("has-pending", pendingCount > 0);
   }
-  document.title = pendingCount > 0 ? `[${pendingCount}] akceptacja — most` : "most - claude ⇄ gemini";
+  document.title = pendingCount > 0 ? `[${pendingCount}] akceptacja — consil` : "consil - claude ⇄ gemini";
 
   // Pasek oczekujących nad czatem
   const strip = $("pending-strip");
@@ -1331,7 +1331,7 @@ function renderApprovalDetail() {
     box.innerHTML = (
       `<div class="appr-empty-detail">` +
         `<h3>Brak wybranej karty</h3>` +
-        `<p>Gdy Claude lub Gemini wywoła <code>most_ask_approval</code>, pojawi się tu karta z podglądem repozytorium z <code>~/claude/github/wystawa/</code> oraz przyciskami akceptacji.</p>` +
+        `<p>Gdy Claude lub Gemini wywoła <code>consil_ask_approval</code>, pojawi się tu karta z podglądem repozytorium z <code>~/claude/github/wystawa/</code> oraz przyciskami akceptacji.</p>` +
       `</div>`
     );
     return;
@@ -1616,7 +1616,7 @@ async function qaSubmit() {
   const uwagi = card.querySelector(".qa-input").value.trim();
   const decision = uwagi ? "reject" : "ok";
   if (decision === "ok" && qaGuard(id).state !== "ok") { qaShake(); return; }
-  if (!getMostToken()) {
+  if (!getConsilToken()) {
     qaMsg = {text: "brak tokenu — zrestartuj dashboard i odśwież (Cmd+R)", kind: "err"};
     qaPaintDynamic(); qaShake(); return;
   }
@@ -1848,7 +1848,7 @@ async function loadModels(refresh = false) {
     populateSelect($("mdl-claude"), data.claude, currentSettings.model_claude);
     populateSelect($("mdl-gemini"), data.gemini, currentSettings.model_gemini);
     modelsLoaded = true;
-    $("settings-hint").textContent = "wybór zapisuje się od razu do bazy mostu";
+    $("settings-hint").textContent = "wybór zapisuje się od razu do bazy consil";
   } catch {
     populateSelect($("mdl-claude"), [
       {id: "", label: "domyślny"},

@@ -20,5 +20,5 @@ __pycache__/
 
 # kopie zapasowe / logi
 *.bak
-*.bak-most
+*.bak-*
 *.log
