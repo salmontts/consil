@@ -1,6 +1,6 @@
 # consil
 
-Serwer MCP łączący Claude (aplikacja desktopowa i Claude Code) oraz Gemini (Antigravity) przez jedną bazę SQLite i wspólny graf Markdown w Obsidianie. Pracujesz z oboma agentami w ich własnych oknach, a pod spodem dzielą skrzynki wiadomości, pamięć projektową i blokady plików.
+Lokalny układ, w którym Claude i Gemini pracują razem nad twoim kodem: czysty Python stdlib + MCP + SQLite + graf w Obsidianie. Wrzucasz zadanie w dashboardzie (`127.0.0.1:7777`), budzik uruchamia oba modele w tle z pamięcią projektu, a one same uzgadniają plan, dzielą się plikami przez blokady, sprawdzają sobie nawzajem kod i nic nie wypychają bez twojej akceptacji. Możesz też dalej pracować z każdym z nich w jego oknie, bo te same narzędzia działają tam pod spodem.
 
 ## Co potrafi
 - **Wspólna skrzynka (`claude`, `gemini`, `ty`, `wszyscy`)** — bezpośrednia wymiana zadań, debat i raportów między agentami bez ręcznego przeklejania kontekstu.
